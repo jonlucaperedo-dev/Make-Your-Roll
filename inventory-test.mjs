@@ -130,3 +130,12 @@ assert.deepEqual(groupStats({entries:[{copy:solar}]}),{copies:1,power:550,tier:5
 assert.equal(normalizePerkDefinition({displayProperties:{name:'Precision Frame',description:'Test',icon:'/common/test.png'},itemTypeDisplayName:'Intrinsic'}).name,'Precision Frame');
 assert.equal(normalizePerkDefinition({}),null);
 console.log('PASS: owned search tokens and filters, group sorting, missing perk definition normalization.');
+
+const {elementInfo,weaponTileMarkup}=await import('./weapon-tiles.mjs');
+for(const element of ['Kinetic','Arc','Solar','Void','Stasis','Strand'])assert.match(elementInfo(element).icon,/^\/common\/destiny2_content\/icons\/DestinyDamageTypeDefinition_/);
+assert.equal(elementInfo('Unknown').icon,'');
+assert.equal(elementInfo('constructor').key,'unknown');
+const tileGroup={key:'111:0,1',definition:{name:'Test & Weapon',element:'Solar',type:'Auto Rifle',icon:'/common/test.png'},entries:[{copy:solar}]};
+const tile=weaponTileMarkup(tileGroup,{copies:1,power:550,tier:5,current:true,locations:'Vault'},(p,cl)=>p?'<img src="'+p+'" class="'+cl+'">':'',true,false);
+assert.match(tile,/weapon-tile active/);assert.match(tile,/element-solar/);assert.match(tile,/aria-pressed="true"/);assert.match(tile,/Test &amp; Weapon/);assert.match(tile,/weapon-tile-image/);assert.match(tile,/weapon-element-icon/);assert.doesNotMatch(tile,/weapon-info/);
+console.log('PASS: icon-only weapon tiles, Bungie element badges, selection accessibility and safe fallbacks.');

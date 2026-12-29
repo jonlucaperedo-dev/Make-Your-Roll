@@ -4,6 +4,7 @@ import {ownedMatrixMarkup} from './owned-matrix.mjs?v=2';
 import {APP_CLIENT_ID,APP_API_KEY} from './public-app-config.mjs';
 import {createAuthStore,REMEMBER_KEY} from './auth-store.mjs?v=1';
 import {matchesOwnedWeapon,groupStats,sortOwnedGroups,normalizePerkDefinition} from './arsenal-view.mjs?v=1';
+import {weaponTileMarkup} from './weapon-tiles.mjs?v=1';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const pathUrl=p=>typeof p==='string'&&/^\/(?:common|img)\/[A-Za-z0-9_./-]+$/.test(p)?BUNGIE+p:'';
@@ -105,8 +106,8 @@ function renderList(previous=null){
  const applied=[slotFilter,$('location').value,$('ownerChar').value,$('weaponType').value,$('weaponElement').value,$('weaponTier').value,$('includeArchived').checked?'archived':''].filter(Boolean).length;$('filterCount').textContent=applied?applied+' active':'';
  const list=$('copyList');$('ownedCount').textContent=fmt(groups.length)+' weapons · '+fmt(rows.length)+' copies';$('moreCopies').hidden=groups.length<=limit;
  list.innerHTML=groups.length?groups.slice(0,limit).map(g=>{
-  const w=g.entries[0].copy,stats=groupStats(g),n=stats.copies,locations=[...new Set(g.entries.map(e=>locationLabel(e.copy)))];
-  return '<button type="button" class="weapon" data-group="'+esc(g.key)+'" '+(busy?'disabled':'')+'><span class="weapon-thumb">'+img(w.definition.icon)+'</span><span class="weapon-info"><span class="name">'+esc(w.definition.name)+'</span><span class="meta">'+esc(w.definition.type+' · '+w.definition.element)+'</span><span class="weapon-sub"><span class="copy-count">'+n+' '+(n===1?'copy':'copies')+'</span>'+(stats.tier?'<span class="tier-pill">T'+stats.tier+'</span>':'')+(stats.power?'<span>'+stats.power+' PWR</span>':'')+'</span><span class="variant-mark '+(currentIds.has(w.hash)?'':'owned-archived')+'" title="'+esc(locations.join(' / '))+'">'+esc(locations.join(' / '))+' · '+(currentIds.has(w.hash)?'Current':'Archived')+'</span></span></button>';
+  const w=g.entries[0].copy,stats=groupStats(g),locations=[...new Set(g.entries.map(e=>locationLabel(e.copy)))];
+  return weaponTileMarkup(g,{...stats,locations:locations.join(' / '),current:currentIds.has(w.hash)},img,g.key===state.key,busy);
  }).join(''):'<p class="empty">No matching owned weapons. Try another search or include archived copies.</p>';
  const next=groups.find(g=>g.key===state.key)||groups[0];if(next)selectGroup(next.key,next.key===state.key?state:null);else resetCopy();
 }
@@ -131,7 +132,7 @@ function selectGroup(key,restore=null){
  const w=group.definition,hero=$('ownedHero');hero.style.backgroundImage=pathUrl(w.image)?'url("'+pathUrl(w.image)+'")':'none';
  const tiers=[...new Set(group.entries.map(e=>tierLabel(e.copy)))],stats=groupStats(group);lastPerkDetail=null;
  hero.innerHTML='<div class="hero-text"><div class="hero-weapon-icon">'+img(w.icon)+'</div><div class="hero-info"><p class="eyebrow">OWNED WEAPON</p><h2>'+esc(w.name)+'</h2><div class="chips"><span class="chip '+esc(w.rarity.toLowerCase())+'">'+esc(w.rarity)+'</span><span class="chip">'+esc(w.type)+'</span><span class="chip element">'+esc(w.element)+'</span><span class="chip gear-chip tiered">'+esc(tiers.join(' / '))+'</span>'+(stats.power?'<span class="chip power-chip">'+stats.power+' highest power</span>':'')+'</div><p class="owned-location">'+group.entries.length+' owned '+(group.entries.length===1?'copy':'copies')+'</p><p class="hero-hash">Manifest ID · '+group.hash+' · '+(currentIds.has(group.hash)?'Current obtainable version':'Archived copies already owned')+'</p></div></div>';
- $('copyList').querySelectorAll('[data-group]').forEach(b=>b.classList.toggle('active',b.dataset.group===key));
+ $('copyList').querySelectorAll('[data-group]').forEach(b=>{const active=b.dataset.group===key;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
  message('equipStatus','');$('equipSteps').innerHTML='';$('matrixAdjustment').textContent='';const total=uniqueRollCount(group);$('ownedCombTitle').textContent=total.toLocaleString('en-US')+' unique owned '+(total===1n?'roll':'rolls');
  syncMatchingCopy(restore?.copyId||first.id);renderRoll();void resolveMissingPerks(group);
 }
