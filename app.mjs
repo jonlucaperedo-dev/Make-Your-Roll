@@ -1,4 +1,4 @@
-import {BUNGIE} from './manifest.mjs';
+import {BUNGIE} from './manifest.mjs?v=2';
 import {AVAILABILITY_SCHEMA} from './availability.mjs';
 import {optionsFor,poolSize,rollAt,filterPools} from './rolls.mjs';
 const $=id=>document.getElementById(id);
@@ -156,7 +156,7 @@ function startWorker(action){
   $('refresh').disabled=true;
   status(action==='refresh'?'Checking Bungie…':'Checking live version…');
   try{
-    worker=new Worker('./refresh.mjs',{type:'module'});
+    worker=new Worker('./refresh.mjs?v=2',{type:'module'});
     worker.onmessage=e=>{const m=e.data;
       if(m.type==='version'){
         if(m.version===data.version){status('Bungie manifest current','live');finishWorker();}
@@ -172,7 +172,7 @@ function startWorker(action){
 }
 async function init(){
   bind();try{
-    const response=await fetch('./data.json');if(!response.ok)throw Error('Catalog unavailable');const snapshot=await response.json();
+    const response=await fetch('./data.json?schema='+AVAILABILITY_SCHEMA,{cache:'no-cache'});if(!response.ok)throw Error('Catalog unavailable');const snapshot=await response.json();
     const cached=await cacheGet();applyData(cached?.availabilitySchema===AVAILABILITY_SCHEMA&&cached?.generatedAt>snapshot.generatedAt?cached:snapshot);
     startWorker('check');
   }catch(e){status('Catalog unavailable','warn');$('hero').innerHTML='<div class="hero-text"><h2>Unable to load catalog</h2><p>'+esc(e.message)+'</p><button class="subtle" onclick="location.reload()">Try again</button></div>';}

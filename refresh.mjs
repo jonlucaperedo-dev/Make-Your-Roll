@@ -1,4 +1,4 @@
-import {getMeta,downloadManifest} from './manifest.mjs';
+import {getMeta,downloadManifest} from './manifest.mjs?v=2';
 self.onmessage=async e=>{
   try {
     const meta=await getMeta();
