@@ -1,39 +1,9 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#10161e">
-<title>Make Your Roll | Destiny 2 Roll Explorer</title><meta name="description" content="Explore Destiny 2 weapons, compare manifest-defined perks, and build your own roll."><link rel="stylesheet" href="style.css?v=3"></head>
-<body>
-<header class="topbar"><a class="brand" href="./" aria-label="Make Your Roll home"><span class="brand-mark" aria-hidden="true">M<span>R</span></span><span><b>MAKE YOUR ROLL</b><small>DESTINY 2 · ARMORY</small></span></a><div class="topright"><a class="subtle nav-link" href="inventory.html">My Arsenal</a><span id="apiStatus" class="status" aria-live="polite"><i></i> Loading catalog</span><button id="refresh" type="button" class="subtle">Refresh manifest</button></div></header>
-<main>
-<section class="intro"><div><p class="eyebrow">GUARDIAN'S ARMORY</p><h1>Find your next roll.</h1><p>Build rolls for weapons with a current Destiny 2 drop source. Reissued guns use their latest available perk pool.</p></div><div class="catalog-numbers"><strong id="weaponCount">—</strong><span>current weapons</span><strong id="perkCount">—</strong><span>unique perks</span></div></section>
-<div class="layout">
-<aside class="sidebar" aria-label="Weapon browser">
-<div class="sidebar-header"><h2>Live drop catalog</h2><label for="search">Search weapons</label><div class="search"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 5 5" stroke="currentColor" stroke-width="2"/></svg><input id="search" type="search" placeholder="Weapon name or hash" autocomplete="off"></div>
-<div class="filters"><label>Weapon type<select id="type"></select></label><label>Element<select id="element"></select></label><label>Rarity<select id="rarity"></select></label><label>Gear system<select id="gear"></select></label><label>Drop source<select id="source"></select></label><label>Roll pool<select id="pool"><option value="">All weapons</option><option value="multi">Multiple rolls</option><option value="fixed">Fixed roll</option></select></label></div>
-<div class="results-heading"><span id="resultsCount">Loading…</span><button id="clear" type="button" class="text-button">Clear filters</button></div></div>
-<div id="weaponList" class="weapon-list" role="list" aria-label="Matching weapons"></div><button id="moreWeapons" class="show-more" type="button" hidden>Show more weapons</button>
-</aside>
-<div class="workspace" id="workspace">
-<section id="hero" class="hero">
-<div class="hero-text"><p class="eyebrow">WEAPON OVERVIEW</p><h2>Loading weapon catalog…</h2><p>Connecting to the Bungie manifest.</p></div>
-</section>
-<div id="weaponDetails" hidden>
-<section class="panel variants-panel" id="variantPanel" hidden><label for="variants">Weapon version</label><select id="variants"></select><p class="muted">Distinct obtainable weapon types are shown separately.</p></section>
-<section class="panel">
-<div class="section-heading"><div><p class="eyebrow">BUILD YOUR ROLL</p><h2>Perk sockets</h2><p class="subtitle">Pick one perk in each socket. Select it again to clear the choice.</p></div><label class="toggle"><input id="enhanced" type="checkbox"><span>Show enhanced perks</span></label></div>
-<div id="perkColumns" class="perk-columns"></div>
-<div id="perkDetail" class="perk-detail" aria-live="polite"><span class="muted">Select a perk to view its description.</span></div>
-<div class="toolbar"><button id="randomRoll" type="button" class="primary">Random roll</button><button id="resetRoll" type="button" class="subtle">Clear selection</button><button id="copyRoll" type="button" class="subtle">Copy roll link</button><button id="saveRoll" type="button" class="subtle">Save roll</button><a id="findOwned" class="primary nav-link" href="inventory.html">Find owned copy</a><span id="copyStatus" class="muted" aria-live="polite"></span></div>
-</section>
-<section class="panel combinations"><div class="section-heading"><div><p class="eyebrow">ROLL MATRIX</p><h2 id="combTitle">Roll combinations</h2><p class="subtitle" id="combText"></p></div><label class="toggle"><input id="matchSelected" type="checkbox"><span>Match selected perks</span></label></div>
-<div class="table-wrap"><table><thead id="combHead"></thead><tbody id="combBody"></tbody></table></div>
-<div class="pagination"><span id="pageLabel"></span><div><button id="prev" class="subtle">Previous</button><button id="next" class="subtle">Next</button></div></div>
-<p class="disclaimer">A roll is one active perk per socket; higher gear tiers may provide extra selectable or enhanced perks. Counts represent combinations of distinct manifest plug IDs, not confirmed obtainable drops or drop odds. Enhanced, crafted, curated, or event-specific versions may have additional restrictions. Mods, masterworks, trackers and cosmetics are excluded.</p></section>
-<section class="panel stats-panel"><div class="section-heading"><div><p class="eyebrow">WEAPON PROFILE</p><h2>Base stats</h2><p class="subtitle">From Bungie's weapon definition, before selected perk effects.</p></div></div><div id="statList" class="stat-grid"></div></section>
-<section class="panel"><div class="section-heading"><div><p class="eyebrow">YOUR COLLECTION</p><h2>Saved rolls</h2><p class="subtitle">Saved locally in this browser. Select a roll to reopen it.</p></div></div><div id="savedList" class="saved-list"></div></section>
-</div>
-</div>
-</div>
-<footer><span>MAKE YOUR ROLL · Unofficial Destiny 2 companion</span><span id="manifestVersion">Bungie manifest loading…</span><a href="https://www.bungie.net/7/en/News/Article/destiny_update_9_7_0" target="_blank" rel="noopener">Current loot policy (Update 9.7.0)</a><a href="https://bungie-net.github.io/" target="_blank" rel="noopener">Bungie API documentation</a><span>Availability is conservative: only supported drop sources and random reward engrams. Rotating activities depend on schedule, access and character unlocks. Unconfirmed or purchase-only gear is omitted.</span><span>Destiny 2 and in-game artwork © Bungie.</span></footer>
-</main><script type="module" src="app.mjs?v=3"></script>
-</body></html>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Make Your Roll | My Arsenal</title><link rel="stylesheet" href="style.css?v=4">
+<script type="module" src="home.mjs?v=1"></script>
+</head>
+<body><main><section class="panel"><p class="eyebrow">MAKE YOUR ROLL</p><h1>Your gear. Your roll.</h1><p>Opening your personal arsenal. Sign in to view weapons you own.</p><p><a href="inventory.html">Open My Arsenal</a></p></section></main></body>
+</html>

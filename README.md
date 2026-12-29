@@ -1,4 +1,6 @@
 # Make Your Roll
+
+The homepage now opens My Arsenal. Signing in is required to see any weapons; the live-drop dataset is used only as an internal definition and version lookup, not a browsable unowned catalog.
 An unofficial Destiny 2 weapon and perk explorer built with static HTML, CSS, and native JavaScript modules.
 
 ## Data
@@ -21,7 +23,7 @@ The catalog includes only positively sourced, currently obtainable versions. It 
 Destiny 2 and its artwork are owned by Bungie. This application is unofficial.
 
 ## My Arsenal: sign in, inspect owned rolls, equip
-Open `inventory.html` from the site's My Arsenal link. The public catalog remains restricted to currently sourced drops; archived owned copies are available only through the opt-in inventory toggle.
+The homepage redirects to `inventory.html`. The visible catalog is populated exclusively from the signed-in player’s Vault and character inventory; the live-drop dataset is an internal lookup. Archived owned copies are available only through the opt-in inventory toggle.
 
 Register a Public OAuth client at https://www.bungie.net/en/Application with:
 - Website: https://jonlucaperedo-dev.github.io/Make-Your-Roll/

@@ -70,7 +70,7 @@ async function refreshInventory(preserve=false){
   setOptions('targetChar',[['','Choose a Guardian'],...characters.map(c=>[c.id,c.name+' · '+c.light])], $('targetChar').value);
   const list=filteredCopies();const first=existing?list.find(w=>w.id===existing):list[0];
   if(first)selectCopy(first.id,previous);else resetCopy();
-  renderList();message('inventoryNotice',requestWeapon?'Looking for '+requestWeapon.name+(Object.keys(request.desired).length?' with your selected perks on one owned copy.':'.')+' Archived copies are hidden unless enabled.':'Inventory loaded. Archived copies are hidden by default.');setStatus('Bungie connected',true);
+  renderList();message('inventoryNotice',requestWeapon?'Looking for '+requestWeapon.name+(Object.keys(request.desired).length?' with your selected perks on one owned copy.':'.')+' Only your owned copies are shown; older versions are hidden unless enabled.':'Inventory loaded. Only your actual owned copies are shown; older versions are hidden by default.');setStatus('Bungie connected',true);
  }catch(e){if(generation!==loadId)return;message('inventoryNotice',e.message||String(e),true);setStatus('Profile read failed');}
  finally{if(generation===loadId)updateBusy(false);}
 }
