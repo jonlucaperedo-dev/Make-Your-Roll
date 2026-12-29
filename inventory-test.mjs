@@ -63,3 +63,25 @@ assert.doesNotMatch(matrix,/data-perk="(?:13|14)"/);
 assert.match(ownedMatrixMarkup(matrixColumns,{},()=>({name:'<unsafe>'}),()=>'',true),/&lt;unsafe&gt;/);
 assert.match(ownedMatrixMarkup([],{},()=>({}),()=>''),/did not expose/);
 console.log('PASS: compact owned matrix, one selectable icon per plug, active/selected/enhanced indicators.');
+
+const {groupOwnedCopies,uniqueRollCount,matchingEntries,canKeepOtherPerks,completeOwnedRoll,activeRoll,randomOwnedRoll}=await import('./owned-groups.mjs');
+const mock=(id,hash,sets)=>({id,hash,definition,sets});
+const makeCols=w=>w.sets.map((ids,i)=>({index:i,label:'Socket '+i,ids,active:ids[0]}));
+const grouped=groupOwnedCopies([mock('a',111,[[1],[11,12],[21]]),mock('b',111,[[1],[12],[21,22]]),mock('c',111,[[1],[11,12],[21]]),mock('d',222,[[1],[11],[22]])],makeCols);
+assert.equal(grouped.length,2);const g=grouped[0];assert.equal(g.entries.length,3);
+assert.deepEqual(g.columns.map(c=>c.ids),[[1],[11,12],[21,22]]);
+assert.equal(uniqueRollCount(g),3n); // not 4, and duplicate copies aren't counted twice
+assert.equal(matchingEntries(g,{0:1,1:11,2:22}).length,0);
+assert.equal(matchingEntries(g,{0:1,1:12,2:21}).length,3);
+assert.equal(canKeepOtherPerks(g,{0:1,1:11,2:21},2,22),false);
+assert.deepEqual(completeOwnedRoll(g,{0:1,1:11,2:22},'a',{index:2,id:22}),{0:1,1:12,2:22});
+assert.equal(matchingEntries(g,randomOwnedRoll(g,()=>0.99)).length,3);
+assert.deepEqual(activeRoll(g.entries[0]),{0:1,1:11,2:21});
+const diffLayout=groupOwnedCopies([mock('a',111,[[1],[11,12],[21]]),mock('b',111,[[1],[12]])],makeCols);assert.equal(diffLayout.length,2);
+for(let i=0;i<60;i++){
+ const cs=Array.from({length:5},(_,j)=>mock('copy'+j,111,Array.from({length:3},()=>[1,2,3].filter(()=>Math.random()>.5)).map(a=>a.length?a:[1])));
+ const group=groupOwnedCopies(cs,makeCols)[0],brute=new Set();
+ for(const c of cs)for(const a of c.sets[0])for(const b of c.sets[1])for(const d of c.sets[2])brute.add([a,b,d].join(','));
+ assert.equal(uniqueRollCount(group),BigInt(brute.size));
+}
+console.log('PASS: grouped copies, exact union of rolls, no impossible cross-copy combinations, randomized count verification.');

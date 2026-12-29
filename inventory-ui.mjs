@@ -1,6 +1,6 @@
 import {BUNGIE,CALLBACK,ORIGIN,authUrl,freshState,checkedCallback,exchangeCode,BungieClient,profileCopies,liveColumns,validateSelection,executeEquip,safeId} from './bungie-account.mjs?v=3';
-import {poolSize} from './rolls.mjs';
-import {ownedMatrixMarkup} from './owned-matrix.mjs?v=1';
+import {groupOwnedCopies,uniqueRollCount,matchingEntries,canKeepOtherPerks,completeOwnedRoll,activeRoll,randomOwnedRoll} from './owned-groups.mjs?v=1';
+import {ownedMatrixMarkup} from './owned-matrix.mjs?v=2';
 import {APP_CLIENT_ID,APP_API_KEY} from './public-app-config.mjs';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
@@ -8,7 +8,7 @@ const pathUrl=p=>typeof p==='string'&&/^\/(?:common|img)\/[A-Za-z0-9_./-]+$/.tes
 const img=(p,cls='',alt='')=>pathUrl(p)?'<img src="'+esc(pathUrl(p))+'" class="'+esc(cls)+'" alt="'+esc(alt)+'" loading="lazy">':'';
 const fmt=n=>Number(n).toLocaleString('en-US');
 const CONFIG='myr.public.app',PENDING='myr.oauth.pending';
-let client=null,memberships=[],membership=null,definitions={},perkDefs={},catalog=null,currentIds=new Set(),characters=[],copies=[],copy=null,cols=[],selected={},limit=60,busy=false,request={},requestWeapon=null,loadId=0;
+let client=null,memberships=[],membership=null,definitions={},perkDefs={},catalog=null,currentIds=new Set(),characters=[],copies=[],groups=[],group=null,copy=null,cols=[],selected={},limit=60,busy=false,request={},requestWeapon=null,loadId=0;
 const platformNames={1:'Xbox',2:'PlayStation',3:'Steam',4:'Blizzard',5:'Stadia',6:'Epic',10:'Demon'};
 function message(id,text,error=false,success=false){const el=$(id);el.textContent=text;el.className='notice'+(error?' error':success?' success':'');}
 function setStatus(text,connected=false){$('loginStatus').className='status'+(connected?' live':'');$('loginStatus').innerHTML='<i></i><span>'+esc(text)+'</span>';}
@@ -24,14 +24,15 @@ function setOptions(id,arr,value){const el=$(id),previous=value??el.value;el.inn
 function locationLabel(w){if(w.location==='Vault')return 'Vault';const c=characters.find(c=>c.id===w.characterId);return (c?c.name:'Guardian')+(w.equipped?' · Equipped':' · Inventory');}
 function tierLabel(w){return w.gearTier?'Tier '+w.gearTier:w.definition.rarity==='Exotic'?'Exotic':'Non-tiered / unreported';}
 function updateBusy(value){
- busy=value;for(const id of ['refreshInventory','membership','ownedSearch','location','ownerChar','includeArchived','matchRequest','clearOwned','moreCopies','ownedRandom','ownedReset','targetChar','signOut'])$(id).disabled=value;
+ busy=value;for(const id of ['refreshInventory','membership','ownedSearch','location','ownerChar','includeArchived','matchRequest','clearOwned','moreCopies','ownedRandom','ownedReset','matchingCopy','targetChar','signOut'])$(id).disabled=value;
  $('copyList').querySelectorAll('button').forEach(b=>b.disabled=value);
  $('ownedColumns').querySelectorAll('button').forEach(b=>b.disabled=value);
+ $('matchingCopy').disabled=value||$('matchingCopy').options.length<2;
  renderEquip();
 }
 function handleAuthError(err){message('authMessage',err.message||String(err),true);if(/Origin Header|OAuth client/.test(err.message||''))document.querySelector('.auth-settings').open=true;$('signOut').hidden=true;setStatus('Not connected');$('authPanel').hidden=false;$('inventoryPanel').hidden=true;}
 function logout(){
- client=null;membership=null;memberships=[];characters=[];copies=[];copy=null;selected={};loadId++;
+ client=null;membership=null;memberships=[];characters=[];copies=[];groups=[];group=null;copy=null;selected={};loadId++;
  sessionRemove(PENDING);$('inventoryPanel').hidden=true;$('authPanel').hidden=false;$('signOut').hidden=true;setStatus('Not connected');message('authMessage','Signed out. Your access token has been cleared.',false,true);
 }
 async function loadCatalog(){
@@ -58,19 +59,17 @@ async function connect(cfg,auth){
  await refreshInventory();
 }
 async function refreshInventory(preserve=false){
- if(!client||!membership)return;const generation=++loadId,existing=preserve?copy?.id:null,previous=preserve?{...selected}:null;
+ if(!client||!membership)return;const generation=++loadId,previous=preserve?{key:group?.key,desired:{...selected},copyId:copy?.id,target:$('targetChar').value}:null;
  updateBusy(true);message('inventoryNotice','Reading Vault and characters from Bungie…');
  try{
   const raw=await client.profile(membership);if(generation!==loadId)return;
   if(!raw.profileInventory?.data||!raw.characters?.data||!raw.characterInventories?.data||!raw.characterEquipment?.data)throw Error('Bungie did not return the complete private inventory. Check the Read Destiny Inventory and Vault permission.');
-  ({characters,copies}=profileCopies(raw,definitions));copy=null;selected={};cols=[];
+  ({characters,copies}=profileCopies(raw,definitions));group=null;copy=null;selected={};cols=[];
   const count=copies.length,active=copies.filter(w=>currentIds.has(w.hash)).length;
   $('inventoryCount').textContent=fmt(count)+' weapon copies • '+fmt(active)+' current drop versions • '+fmt(copies.filter(w=>w.location==='Vault').length)+' in Vault';
   setOptions('ownerChar',[['','All characters'],...characters.map(c=>[c.id,c.name+' · '+c.light])]);
   setOptions('targetChar',[['','Choose a Guardian'],...characters.map(c=>[c.id,c.name+' · '+c.light])], $('targetChar').value);
-  const list=filteredCopies();const first=existing?list.find(w=>w.id===existing):list[0];
-  if(first)selectCopy(first.id,previous);else resetCopy();
-  renderList();message('inventoryNotice',requestWeapon?'Looking for '+requestWeapon.name+(Object.keys(request.desired).length?' with your selected perks on one owned copy.':'.')+' Only your owned copies are shown; older versions are hidden unless enabled.':'Inventory loaded. Only your actual owned copies are shown; older versions are hidden by default.');setStatus('Bungie connected',true);
+  renderList(previous);message('inventoryNotice',requestWeapon?'Looking for '+requestWeapon.name+(Object.keys(request.desired).length?' with your selected perks on one owned copy.':'.')+' Only your owned copies are shown; older versions are hidden unless enabled.':'Inventory loaded. Duplicate copies are combined; older versions are hidden by default.');setStatus('Bungie connected',true);
  }catch(e){if(generation!==loadId)return;message('inventoryNotice',e.message||String(e),true);setStatus('Profile read failed');}
  finally{if(generation===loadId)updateBusy(false);}
 }
@@ -87,53 +86,71 @@ function filteredCopies(){
   }return true;
  }).sort((a,b)=>a.definition.name.localeCompare(b.definition.name)||(b.gearTier||0)-(a.gearTier||0)||(b.power||0)-(a.power||0)||locationLabel(a).localeCompare(locationLabel(b)));
 }
-function renderList(){
- const rows=filteredCopies(),list=$('copyList');$('ownedCount').textContent=fmt(rows.length)+' copies';$('moreCopies').hidden=rows.length<=limit;
- list.innerHTML=rows.length?rows.slice(0,limit).map(w=>'<button type="button" class="weapon '+(w.id===copy?.id?'active':'')+'" data-instance="'+w.id+'" '+(busy?'disabled':'')+'><span class="weapon-thumb">'+img(w.definition.icon)+'</span><span class="weapon-info"><span class="name">'+esc(w.definition.name)+'</span><span class="meta">'+esc(locationLabel(w)+' · '+tierLabel(w)+(w.power?' · '+w.power:''))+'</span><span class="variant-mark '+(currentIds.has(w.hash)?'':'owned-archived')+'">'+esc(currentIds.has(w.hash)?'Current drop version':'Owned archived version')+' · #'+w.hash+'</span></span></button>').join(''):'<p class="empty">No matching owned copies. Try another search or include your archived copies.</p>';
- if(copy&&!rows.some(w=>w.id===copy.id))resetCopy();
+function renderList(previous=null){
+ const state=previous||{key:group?.key,desired:{...selected},copyId:copy?.id,target:$('targetChar').value};
+ const rows=filteredCopies();groups=groupOwnedCopies(rows,w=>liveColumns(w.definition,w.sockets,w.reusable));
+ const list=$('copyList');$('ownedCount').textContent=fmt(groups.length)+' weapons · '+fmt(rows.length)+' copies';$('moreCopies').hidden=groups.length<=limit;
+ list.innerHTML=groups.length?groups.slice(0,limit).map(g=>{
+  const w=g.entries[0].copy,n=g.entries.length,locations=[...new Set(g.entries.map(e=>locationLabel(e.copy)))];
+  return '<button type="button" class="weapon" data-group="'+esc(g.key)+'" '+(busy?'disabled':'')+'><span class="weapon-thumb">'+img(w.definition.icon)+'</span><span class="weapon-info"><span class="name">'+esc(w.definition.name)+'</span><span class="meta">'+n+' '+(n===1?'owned copy':'owned copies')+' · '+esc(locations.join(' / '))+'</span><span class="variant-mark '+(currentIds.has(w.hash)?'':'owned-archived')+'">'+esc(currentIds.has(w.hash)?'Current drop version':'Owned archived version')+' · #'+w.hash+'</span></span></button>';
+ }).join(''):'<p class="empty">No matching owned weapons. Try another search or include archived copies.</p>';
+ const next=groups.find(g=>g.key===state.key)||groups[0];if(next)selectGroup(next.key,next.key===state.key?state:null);else resetCopy();
 }
-function resetCopy(){copy=null;cols=[];selected={};$('copyDetails').hidden=true;$('ownedHero').innerHTML='<div class="hero-text"><p class="eyebrow">YOUR INVENTORY</p><h2>No weapon selected.</h2><p>Choose an owned copy from the catalog.</p></div>';renderEquip();}
-function perk(id){return perkDefs[id]||{name:'Perk #'+id,description:'Definition not in the local index. Bungie confirms that this plug exists on this copy.',icon:''};}
-function selectCopy(id,restore=null){
- const next=copies.find(w=>w.id===id);if(!next)return;
- copy=next;cols=liveColumns(copy.definition,copy.sockets,copy.reusable);selected={};
- for(const c of cols){
-  const chosen=restore?.[c.index]??(requestWeapon?.name===copy.definition.name?request.desired[c.index]:undefined);
-  selected[c.index]=c.ids.includes(Number(chosen))?Number(chosen):c.ids.includes(c.active)?c.active:c.ids[0];
- }
+function resetCopy(){group=null;copy=null;cols=[];selected={};$('copyDetails').hidden=true;$('ownedHero').style.backgroundImage='none';$('ownedHero').innerHTML='<div class="hero-text"><p class="eyebrow">YOUR INVENTORY</p><h2>No weapon selected.</h2><p>Choose a weapon from the catalog.</p></div>';renderEquip();}
+function perk(id){return perkDefs[id]||{name:'Perk #'+id,description:'Definition not in the local index. Bungie confirms that this plug exists on an owned copy.',icon:''};}
+function selectGroup(key,restore=null){
+ const next=groups.find(g=>g.key===key);if(!next)return;group=next;copy=null;
+ const desired=restore?.desired||(requestWeapon?.name===group.definition.name?request.desired:{});
+ selected=completeOwnedRoll(group,desired,restore?.copyId)||{};
+ const first=group.entries.find(e=>e.copy.id===restore?.copyId)?.copy||group.entries[0].copy;
+ $('targetChar').value=restore?.target??first.characterId??'';
  $('copyDetails').hidden=false;
- const w=copy.definition;const hero=$('ownedHero');hero.style.backgroundImage=pathUrl(w.image)?'url("'+pathUrl(w.image)+'")':'none';
- hero.innerHTML='<div class="hero-text"><p class="eyebrow">OWNED COPY</p><h2>'+esc(w.name)+'</h2><div class="chips"><span class="chip '+esc(w.rarity.toLowerCase())+'">'+esc(w.rarity)+'</span><span class="chip">'+esc(w.type)+'</span><span class="chip element">'+esc(w.element)+'</span><span class="chip gear-chip tiered">'+esc(tierLabel(copy))+'</span>'+(copy.power?'<span class="chip">'+copy.power+' Power</span>':'')+'</div><p class="owned-location">'+esc(locationLabel(copy))+'</p><p class="hero-hash">Manifest ID · '+copy.hash+' · '+(currentIds.has(copy.hash)?'Current obtainable version':'Archived copy already owned')+'</p></div>';
- if(copy.characterId)$('targetChar').value=copy.characterId;
- else $('targetChar').value='';
- message('equipStatus','');$('equipSteps').innerHTML='';renderList();renderRoll();renderEquip();
+ const w=group.definition,hero=$('ownedHero');hero.style.backgroundImage=pathUrl(w.image)?'url("'+pathUrl(w.image)+'")':'none';
+ const tiers=[...new Set(group.entries.map(e=>tierLabel(e.copy)))];
+ hero.innerHTML='<div class="hero-text"><p class="eyebrow">OWNED WEAPON</p><h2>'+esc(w.name)+'</h2><div class="chips"><span class="chip '+esc(w.rarity.toLowerCase())+'">'+esc(w.rarity)+'</span><span class="chip">'+esc(w.type)+'</span><span class="chip element">'+esc(w.element)+'</span><span class="chip gear-chip tiered">'+esc(tiers.join(' / '))+'</span></div><p class="owned-location">'+group.entries.length+' owned '+(group.entries.length===1?'copy':'copies')+'</p><p class="hero-hash">Manifest ID · '+group.hash+' · '+(currentIds.has(group.hash)?'Current obtainable version':'Archived copies already owned')+'</p></div>';
+ $('copyList').querySelectorAll('[data-group]').forEach(b=>b.classList.toggle('active',b.dataset.group===key));
+ message('equipStatus','');$('equipSteps').innerHTML='';$('matrixAdjustment').textContent='';$('ownedCombTitle').textContent=uniqueRollCount(group).toLocaleString('en-US')+' unique owned combinations';
+ syncMatchingCopy(restore?.copyId||first.id);renderRoll();
+}
+function syncMatchingCopy(preferredId=null){
+ const matches=matchingEntries(group,selected),target=$('targetChar').value;
+ const viable=e=>{try{validateSelection(e.copy,selected,target,characters);return true;}catch{return false;}};
+ const chosen=matches.find(e=>e.copy.id===preferredId)||matches.find(e=>e.copy.id===copy?.id&&(!target||viable(e)))||(target?matches.find(e=>e.copy.characterId===target&&viable(e))||matches.find(viable):null)||matches[0];
+ copy=chosen?.copy||null;cols=group?.columns.map((c,i)=>({...c,active:chosen?.columns[i]?.active||0}))||[];
+ setOptions('matchingCopy',matches.map(e=>[e.copy.id,locationLabel(e.copy)+' · '+tierLabel(e.copy)+(e.copy.power?' · '+e.copy.power+' Power':'')+' · #'+e.copy.id.slice(-6)]),copy?.id||'');
+ $('matchingCount').textContent=matches.length+' of '+(group?.entries.length||0)+' owned '+((group?.entries.length||0)===1?'copy':'copies')+' support this exact roll.';
+ $('matchingCopy').disabled=busy||matches.length<2;
 }
 function showPerkDetail(idx,id){
  const p=perk(id),c=cols.find(c=>c.index===idx);if(!c)return;
- $('ownedPerkDetail').innerHTML=img(p.icon)+'<div><b>'+esc(p.name)+'</b><p class="matrix-detail-state">'+esc(c.label)+(id===c.active?' · Active in game':'')+(p.enhanced?' · Enhanced':'')+'</p><p>'+esc(p.description||'')+'</p></div>';
+ const count=group.entries.filter(e=>e.columns.some(col=>col.index===idx&&col.ids.includes(id))).length;
+ $('ownedPerkDetail').innerHTML=img(p.icon)+'<div><b>'+esc(p.name)+'</b><p class="matrix-detail-state">'+esc(c.label)+' · '+count+' owned '+(count===1?'copy':'copies')+(id===c.active?' · Active on selected copy':'')+(p.enhanced?' · Enhanced':'')+'</p><p>'+esc(p.description||'')+'</p></div>';
 }
 function syncMatrixSelection(){
  for(const button of $('ownedColumns').querySelectorAll('[data-perk]')){
-  const idx=Number(button.closest('[data-index]').dataset.index),id=Number(button.dataset.perk),isSelected=selected[idx]===id;
-  button.classList.toggle('selected',isSelected);button.setAttribute('aria-pressed',String(isSelected));
+  const idx=Number(button.closest('[data-index]').dataset.index),id=Number(button.dataset.perk),isSelected=selected[idx]===id,active=cols.find(c=>c.index===idx)?.active===id;
+  const compatible=canKeepOtherPerks(group,selected,idx,id);
+  button.classList.toggle('selected',isSelected);button.classList.toggle('game-active',active);button.classList.toggle('requires-adjustment',!compatible);
+  button.setAttribute('aria-pressed',String(isSelected));
+  const p=perk(id),label=p.name+(active?' · Active on selected copy':'')+(p.enhanced?' · Enhanced':'')+(!compatible?' · Changes other perk selections':'');
+  button.setAttribute('aria-label',label);button.title=label;
+  const dot=button.querySelector('.matrix-active-dot');if(dot)dot.hidden=!active;
  }
  renderEquip();
 }
 function renderRoll(){
- const total=cols.length?poolSize(cols.map(c=>c.ids)):0;
- $('ownedCombTitle').textContent=fmt(total)+' owned '+(total===1?'combination':'combinations');
  $('ownedColumns').innerHTML=ownedMatrixMarkup(cols,selected,perk,img,busy);
  $('ownedPerkDetail').textContent='Hover over or select a perk to see its name and description.';
- renderEquip();
+ syncMatrixSelection();
 }
 function renderEquip(){
- const target=$('targetChar').value,button=$('equipButton');button.disabled=true;if(!copy){$('equipPreview').textContent='Select a copy first.';return;}
- const c=characters.find(x=>x.id===target);const changes=cols.filter(x=>selected[x.index]!==x.active);
- $('equipPreview').innerHTML='<b>'+esc(copy.definition.name)+'</b> · '+esc(locationLabel(copy))+'<br>Destination: '+esc(c?c.name+' · '+c.light:'Not selected')+'<br>Selected perks: '+esc(cols.map(col=>perk(selected[col.index]).name).join(' · ')||'None')+'<br>'+changes.length+' perk '+(changes.length===1?'change':'changes');
+ const target=$('targetChar').value,button=$('equipButton');button.disabled=true;if(!copy){$('equipPreview').textContent='No owned copy supports this roll.';return;}
+ const c=characters.find(x=>x.id===target),changes=cols.filter(x=>selected[x.index]!==x.active);
+ $('equipPreview').innerHTML='<b>'+esc(copy.definition.name)+'</b> · '+esc(locationLabel(copy))+' · '+esc(tierLabel(copy))+'<br>Destination: '+esc(c?c.name+' · '+c.light:'Not selected')+'<br>Selected perks: '+esc(cols.map(col=>perk(selected[col.index]).name).join(' · ')||'None')+'<br>'+changes.length+' perk '+(changes.length===1?'change':'changes');
  if(busy){$('equipHint').textContent='Waiting for Bungie…';return;}
- try{validateSelection(copy,selected,target,characters);if(!cols.every(c=>selected[c.index]))throw Error('Select one perk per socket.');button.disabled=false;$('equipHint').textContent='You will review the action before it is sent to Bungie.';}catch(e){$('equipHint').textContent=e.message;}
+ try{validateSelection(copy,selected,target,characters);if(!cols.every(c=>selected[c.index]))throw Error('Select one perk per socket.');button.disabled=false;$('equipHint').textContent='You will review the specific matching copy before it is sent to Bungie.';}catch(e){$('equipHint').textContent=e.message;}
 }
-function setRoll(roll){selected=Object.fromEntries(cols.map((c,i)=>[c.index,roll[i]]));syncMatrixSelection();}
+function setRoll(roll,preferredId=null){selected=roll;syncMatchingCopy(preferredId);syncMatrixSelection();}
 async function equipSelected(){
  if(busy||!copy)return;const target=$('targetChar').value,c=characters.find(x=>x.id===target);
  try{validateSelection(copy,selected,target,characters);}catch(e){message('equipStatus',e.message,true);return;}
@@ -162,14 +179,15 @@ function bind(){
  for(const id of ['ownedSearch','location','ownerChar','includeArchived','matchRequest'])$(id).addEventListener(id==='ownedSearch'?'input':'change',()=>{limit=60;renderList();});
  $('clearOwned').onclick=()=>{$('ownedSearch').value='';$('location').value='';$('ownerChar').value='';$('includeArchived').checked=false;$('matchRequest').checked=false;limit=60;renderList();};
  $('moreCopies').onclick=()=>{limit+=60;renderList();};
- $('copyList').onclick=e=>{const b=e.target.closest('[data-instance]');if(b&&!busy)selectCopy(b.dataset.instance);};
+ $('copyList').onclick=e=>{const b=e.target.closest('[data-group]');if(b&&!busy)selectGroup(b.dataset.group);};
  const inspectPerk=e=>{const b=e.target.closest('[data-perk]');if(!b)return;showPerkDetail(Number(b.closest('[data-index]').dataset.index),Number(b.dataset.perk));};
  $('ownedColumns').addEventListener('mouseover',inspectPerk);
  $('ownedColumns').addEventListener('focusin',inspectPerk);
- $('ownedColumns').onclick=e=>{const b=e.target.closest('[data-perk]');if(!b||busy)return;const idx=Number(b.closest('[data-index]').dataset.index),id=Number(b.dataset.perk),column=cols.find(c=>c.index===idx);if(!column?.ids.includes(id))return;selected[idx]=id;showPerkDetail(idx,id);syncMatrixSelection();};
- $('ownedRandom').onclick=()=>{if(cols.length)setRoll(cols.map(c=>c.ids[Math.floor(Math.random()*c.ids.length)]));};
- $('ownedReset').onclick=()=>setRoll(cols.map(c=>c.ids.includes(c.active)?c.active:c.ids[0]));
- $('targetChar').onchange=renderEquip;$('equipButton').onclick=equipSelected;
+ $('ownedColumns').onclick=e=>{const b=e.target.closest('[data-perk]');if(!b||busy||!group)return;const idx=Number(b.closest('[data-index]').dataset.index),id=Number(b.dataset.perk);const next=completeOwnedRoll(group,{...selected,[idx]:id},copy?.id,{index:idx,id});if(!next)return;const adjusted=Object.entries(next).some(([i,h])=>Number(i)!==idx&&selected[i]!==h);setRoll(next);showPerkDetail(idx,id);$('matrixAdjustment').textContent=adjusted?'Other selections adjusted to a combination you actually own.':'';};
+ $('ownedRandom').onclick=()=>{if(group){setRoll(randomOwnedRoll(group));$('matrixAdjustment').textContent='Random valid owned roll selected.';}};
+ $('ownedReset').onclick=()=>{const entry=group?.entries.find(e=>e.copy.id===copy?.id);if(entry){setRoll(activeRoll(entry),entry.copy.id);$('matrixAdjustment').textContent='Restored the selected copy’s active perks.';}};
+ $('matchingCopy').onchange=()=>{syncMatchingCopy($('matchingCopy').value);syncMatrixSelection();};
+ $('targetChar').onchange=()=>{if(group){syncMatchingCopy();syncMatrixSelection();}else renderEquip();};$('equipButton').onclick=equipSelected;
 }
 async function init(){
  bind();
