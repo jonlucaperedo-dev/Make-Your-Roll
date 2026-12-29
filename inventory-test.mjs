@@ -117,3 +117,16 @@ assert.equal(planSend([preferred],'1',guardian,canSend).entry,null);
 assert.match(planSend([preferred],'1',guardian,canSend).reason,/Unequip/);
 assert.equal(planSend([],null,guardian,canSend).entry,null);
 console.log('PASS: one-click Guardian plans choose a valid exact copy, honor preferred copy, or disable unsupported destinations.');
+
+const {matchesOwnedWeapon,normalizeSlot,groupStats,sortOwnedGroups,normalizePerkDefinition}=await import('./arsenal-view.mjs');
+const solar={...copy,gearTier:5,power:550,definition:{...definition,name:'Abyss Defiant',type:'Auto Rifle',slot:'Energy slot',element:'Solar',rarity:'Legendary'}};
+assert.equal(normalizeSlot('Energy slot'),'energy');
+assert.equal(matchesOwnedWeapon(solar,{query:'solar heal clip',slot:'energy',tier:'5'},['Heal Clip','Incandescent']),true);
+assert.equal(matchesOwnedWeapon(solar,{query:'solar kill clip'},['Heal Clip']),false);
+assert.equal(matchesOwnedWeapon(solar,{slot:'power'},[]),false);
+assert.equal(matchesOwnedWeapon(solar,{type:'Hand Cannon'},[]),false);
+assert.equal(sortOwnedGroups(grouped,'copies')[0].entries.length,3);
+assert.deepEqual(groupStats({entries:[{copy:solar}]}),{copies:1,power:550,tier:5});
+assert.equal(normalizePerkDefinition({displayProperties:{name:'Precision Frame',description:'Test',icon:'/common/test.png'},itemTypeDisplayName:'Intrinsic'}).name,'Precision Frame');
+assert.equal(normalizePerkDefinition({}),null);
+console.log('PASS: owned search tokens and filters, group sorting, missing perk definition normalization.');
