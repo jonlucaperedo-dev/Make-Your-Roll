@@ -36,6 +36,7 @@ The public app ID and API key are in `public-app-config.mjs`; the user may overr
 - `bungie-account.mjs`: public OAuth flow, GetProfile, exact-copy reusable plug validation, TransferItem, InsertSocketPlugFree and EquipItem. Preserves 64-bit IDs as strings.
 - `auth-store.mjs`: opt-in remembered browser sessions, expiration checks and sign-out cleanup.
 - `weapon-tiles.mjs`: compact weapon icons, official element badges, and +N extra-copy counts; hover or focus for weapon details.
+- `god-rolls.mjs`: local mode-specific perk scoring and synergistic recommendations, restricted to real owned copies; not community popularity data.
 - `arsenal-view.mjs`: actual-owned weapon search, filters, grouping sort and definition normalization.
 - `inventory-ui.mjs`: renders the signed-in account, Vault/characters, per-copy available perk combinations, one-click Guardian action buttons beside the perk matrix. Clicking a Guardian is the explicit transfer/equip instruction; no browser popup is shown. Each button previews the matching physical copy.
 - `owned-index.json`: definition lookup for actual owned instances, including legacy copies; independent of the active-drop catalog. Regenerate with `node generate-owned.mjs`.

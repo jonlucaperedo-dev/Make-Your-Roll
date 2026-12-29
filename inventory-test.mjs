@@ -158,3 +158,18 @@ assert.equal(pending.verified,false);assert.equal(pending.equippedVerified,false
 await api.character(member,guardian);assert.match(body.url,/\/Character\/2305843009261234567\/\?components=201,205,300,305,310$/);
 await api.item(member,id);assert.match(body.url,/components=300,305,307,310$/);
 console.log('PASS: duplicate count badges, destination cache fallback, explicit equip despite stale canEquip, rejection and verified/not-verified results.');
+
+const {recommendOwnedRoll,scorePerk}=await import('./god-rolls.mjs');
+const demoDefs={10:{name:'Frame'},11:{name:'Heal Clip'},12:{name:'Keep Away'},21:{name:'Incandescent'},22:{name:'Precision Instrument'},23:{name:'Demolitionist'}};
+const godDef={name:'Solar Auto',type:'Auto Rifle',element:'Solar',ammo:'Primary',slot:'Energy slot'};
+const cg=(id,sets,tier=5)=>({id,hash:999,definition:godDef,sets,gearTier:tier,power:500});
+const colFor=w=>w.sets.map((ids,i)=>({index:i,label:i===0?'Frame':'Trait '+i,type:i===0?'Intrinsic':'Trait',ids,active:ids[0]}));
+const groupGod=groupOwnedCopies([cg('pve',[[10],[11],[21]]),cg('pvp',[[10],[12],[22]]),cg('other',[[10],[23],[21]])],colFor)[0];
+const pve=recommendOwnedRoll(groupGod,'pve',id=>demoDefs[id]),pvp=recommendOwnedRoll(groupGod,'pvp',id=>demoDefs[id]);
+assert.deepEqual(pve.selection,{0:10,1:11,2:21});assert.equal(pve.copyId,'pve');
+assert.deepEqual(pvp.selection,{0:10,1:12,2:22});assert.equal(pvp.copyId,'pvp');
+assert.equal(matchingEntries(groupGod,pve.selection).length,1);assert.equal(matchingEntries(groupGod,pvp.selection).length,1);
+assert.equal(recommendOwnedRoll({columns:[],entries:[]},'pve',()=>({})),null);
+assert.ok(scorePerk({name:'Bait and Switch'},{label:'Trait 2'},{type:'Rocket Launcher',ammo:'Heavy'},'pve').score>scorePerk({name:'Bait and Switch'},{label:'Trait 2'},{type:'Rocket Launcher',ammo:'Heavy'},'pvp').score);
+for(let i=0;i<30;i++){const cs=Array.from({length:4},(_,j)=>cg('x'+j,[[10],[11,12,23].filter(()=>Math.random()>.5),[21,22].filter(()=>Math.random()>.5)].map(a=>a.length?a:[10])));const g=groupOwnedCopies(cs,colFor)[0];for(const mode of ['pve','pvp'])assert.ok(matchingEntries(g,recommendOwnedRoll(g,mode,id=>demoDefs[id]).selection).length);}
+console.log('PASS: PvE/PvP recommendations choose distinct compatible owned rolls, contextual scoring and no fabricated combinations.');

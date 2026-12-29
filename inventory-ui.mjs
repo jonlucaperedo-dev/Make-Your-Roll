@@ -5,6 +5,7 @@ import {APP_CLIENT_ID,APP_API_KEY} from './public-app-config.mjs';
 import {createAuthStore,REMEMBER_KEY} from './auth-store.mjs?v=1';
 import {matchesOwnedWeapon,groupStats,sortOwnedGroups,normalizePerkDefinition} from './arsenal-view.mjs?v=1';
 import {weaponTileMarkup} from './weapon-tiles.mjs?v=2';
+import {recommendOwnedRoll} from './god-rolls.mjs?v=1';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const pathUrl=p=>typeof p==='string'&&/^\/(?:common|img)\/[A-Za-z0-9_./-]+$/.test(p)?BUNGIE+p:'';
@@ -13,7 +14,7 @@ const fmt=n=>Number(n).toLocaleString('en-US');
 const CONFIG='myr.public.app',PENDING='myr.oauth.pending';
 const storage=name=>{try{return window[name];}catch{return null;}};
 const authStore=createAuthStore(storage('sessionStorage'),storage('localStorage'));
-let reconnecting=false,slotFilter='',perkLookupBudget=40,lastPerkDetail=null;
+let recommendedRolls={},reconnecting=false,slotFilter='',perkLookupBudget=40,lastPerkDetail=null;
 const missingPerks=new Set();
 let client=null,memberships=[],membership=null,definitions={},perkDefs={},catalog=null,currentIds=new Set(),characters=[],copies=[],groups=[],group=null,copy=null,cols=[],selected={},limit=60,busy=false,request={},requestWeapon=null,loadId=0;
 const platformNames={1:'Xbox',2:'PlayStation',3:'Steam',4:'Blizzard',5:'Stadia',6:'Epic',10:'Demon'};
@@ -35,6 +36,7 @@ function updateBusy(value){
  $('copyList').querySelectorAll('button').forEach(b=>b.disabled=value);
  $('slotFilters').querySelectorAll('button').forEach(b=>b.disabled=value);
  $('ownedColumns').querySelectorAll('button').forEach(b=>b.disabled=value);
+ $('godRollCards').querySelectorAll('button').forEach(b=>b.disabled=value);
  $('matchingCopy').disabled=value||$('matchingCopy').options.length<2;
  renderEquip();
 }
@@ -149,6 +151,18 @@ function showPerkDetail(idx,id){
  const count=group.entries.filter(e=>e.columns.some(col=>col.index===idx&&col.ids.includes(id))).length;
  $('ownedPerkDetail').innerHTML=img(p.icon)+'<div><b>'+esc(p.name)+'</b><p class="matrix-detail-state">'+esc(c.label)+' · '+count+' owned '+(count===1?'copy':'copies')+(id===c.active?' · Active on selected copy':'')+(p.enhanced?' · Enhanced':'')+'</p><p>'+esc(p.description||'')+'</p></div>';
 }
+function renderRecommendations(){
+ recommendedRolls={};const cards=$('godRollCards');
+ if(!group||!cols.length){cards.innerHTML='<p class="muted">No selectable owned rolls available.</p>';return;}
+ cards.innerHTML=['pve','pvp'].map(mode=>{
+  const rec=recommendOwnedRoll(group,mode,perk);recommendedRolls[mode]=rec;if(!rec)return '';
+  const match=matchingEntries(group,rec.selection).length,traits=cols.filter(c=>/^trait\s*\d*$/i.test(c.label||'')||c.type==='Trait').map(c=>perk(rec.selection[c.index]).name);
+  return '<article class="god-card god-'+mode+'"><div class="god-card-heading"><span class="god-mode-badge">'+(mode==='pve'?'PvE':'PvP')+'</span><span>'+ (mode==='pve'?'Activities / raids':'Crucible / Trials')+'</span></div><p class="god-traits">'+esc(traits.join(' + ')||'Best available roll')+'</p><div class="god-icon-row">'+cols.map(col=>{const p=perk(rec.selection[col.index]);return '<span class="god-icon" title="'+esc(col.label+': '+p.name)+'">'+(img(p.icon,'','')||'<span>'+esc(p.name.slice(0,2).toUpperCase())+'</span>')+'</span>';}).join('')+'</div><p class="god-reason">'+esc(rec.reason)+'</p><div class="god-footer"><span>'+match+' owned '+(match===1?'copy':'copies')+'</span><button type="button" class="subtle god-select" data-recommend="'+mode+'" '+(busy?'disabled':'')+'>Use roll</button></div></article>';
+ }).join('');
+}
+function syncRecommendationSelection(){
+ $('godRollCards').querySelectorAll('[data-recommend]').forEach(b=>{const rec=recommendedRolls[b.dataset.recommend];const active=!!rec&&Object.entries(rec.selection).every(([idx,id])=>selected[idx]===id);b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));b.textContent=active?'Selected':'Use roll';});
+}
 function syncMatrixSelection(){
  for(const button of $('ownedColumns').querySelectorAll('[data-perk]')){
   const idx=Number(button.closest('[data-index]').dataset.index),id=Number(button.dataset.perk),isSelected=selected[idx]===id,active=cols.find(c=>c.index===idx)?.active===id;
@@ -159,10 +173,10 @@ function syncMatrixSelection(){
   button.setAttribute('aria-label',label);button.title=label;
   const dot=button.querySelector('.matrix-active-dot');if(dot)dot.hidden=!active;
  }
- renderEquip();
+ syncRecommendationSelection();renderEquip();
 }
 function renderRoll(){
- $('ownedColumns').innerHTML=ownedMatrixMarkup(cols,selected,perk,img,busy);
+ $('ownedColumns').innerHTML=ownedMatrixMarkup(cols,selected,perk,img,busy);renderRecommendations();
  $('ownedPerkDetail').textContent='Hover over or select a perk to see its name and description.';
  syncMatrixSelection();const detail=cols.find(c=>c.index===lastPerkDetail?.idx&&c.ids.includes(lastPerkDetail?.id))||cols.find(c=>/Trait 1/i.test(c.label))||cols[0];if(detail)showPerkDetail(detail.index,detail.ids.includes(lastPerkDetail?.id)?lastPerkDetail.id:selected[detail.index]);
 }
@@ -242,6 +256,7 @@ function bind(){
  $('ownedColumns').addEventListener('mouseover',inspectPerk);
  $('ownedColumns').addEventListener('focusin',inspectPerk);
  $('ownedColumns').onclick=e=>{const b=e.target.closest('[data-perk]');if(!b||busy||!group)return;const idx=Number(b.closest('[data-index]').dataset.index),id=Number(b.dataset.perk);const next=completeOwnedRoll(group,{...selected,[idx]:id},copy?.id,{index:idx,id});if(!next)return;const adjusted=Object.entries(next).some(([i,h])=>Number(i)!==idx&&selected[i]!==h);setRoll(next);showPerkDetail(idx,id);$('matrixAdjustment').textContent=adjusted?'Other selections adjusted to a combination you actually own.':'';};
+ $('godRollCards').onclick=e=>{const b=e.target.closest('[data-recommend]');if(!b||busy)return;const rec=recommendedRolls[b.dataset.recommend];if(!rec)return;setRoll({...rec.selection},rec.copyId);$('matrixAdjustment').textContent=(b.dataset.recommend==='pve'?'PvE':'PvP')+' suggested roll selected. Choose a Guardian to equip it.';};
  $('ownedRandom').onclick=()=>{if(group){setRoll(randomOwnedRoll(group));$('matrixAdjustment').textContent='Random valid owned roll selected.';}};
  $('ownedReset').onclick=()=>{const entry=group?.entries.find(e=>e.copy.id===copy?.id);if(entry){setRoll(activeRoll(entry),entry.copy.id);$('matrixAdjustment').textContent='Restored the selected copy’s active perks.';}};
  $('matchingCopy').onchange=()=>{syncMatchingCopy($('matchingCopy').value);syncMatrixSelection();};
