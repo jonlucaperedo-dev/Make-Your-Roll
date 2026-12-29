@@ -1,0 +1,9 @@
+# Generated deployment and dependency outputs
+dist/
+node_modules/
+coverage/
+# Local environment configuration and logs; never commit account credentials
+.env
+.env.*
+*.log
+.DS_Store

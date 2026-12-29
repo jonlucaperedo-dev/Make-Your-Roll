@@ -1,3 +1,6 @@
+/**
+ * Owned weapon icon and element badge renderer. Duplicate badges count EXTRA copies, so +1 means two total. Accessible labels retain weapon details.
+ */
 // Damage icons come from the English DestinyDamageTypeDefinition manifest.
 // Weapon images come from the live owned item's manifest definition.
 const elementIcons=Object.freeze({
@@ -9,7 +12,9 @@ const elementIcons=Object.freeze({
  strand:'/common/destiny2_content/icons/DestinyDamageTypeDefinition_b2fe51a94f3533f97079dfa0d27a4096.png'
 });
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+/** Resolve a known element glyph with a safe unknown fallback. */
 export function elementInfo(element){const name=String(element||'Unknown'),key=name.trim().toLowerCase();return {name,key:Object.hasOwn(elementIcons,key)?key:'unknown',icon:Object.hasOwn(elementIcons,key)?elementIcons[key]:''};}
+/** Build a compact accessible button with weapon artwork, element, selected state and extra-copy count. */
 export function weaponTileMarkup(group,summary,imageFor,chosen=false,busy=false){
  const w=group.definition,e=elementInfo(w.element),copies=summary.copies||group.entries.length;
  const info=[w.name,e.name,w.type,copies+' '+(copies===1?'copy':'copies'),summary.tier?'Tier '+summary.tier:'',summary.power?summary.power+' Power':'',summary.locations,summary.shiny?'Owned shiny / holofoil variant':summary.current?'Current obtainable version':'Owned archived version'].filter(Boolean).join(' · ');

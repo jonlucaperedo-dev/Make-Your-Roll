@@ -1,5 +1,9 @@
+/**
+ * Pure HTML renderer for each selectable socket column. Uses escaped labels and independent selected, active, enhanced, and busy states.
+ */
 // One icon per actually selectable plug; the Cartesian product is represented by columns, not rows.
 const escapeHTML=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+/** Render a matrix of actual socket options. The caller supplies perk lookup and safe image markup; a busy action disables buttons. */
 export function ownedMatrixMarkup(columns,selection,perkFor,imageFor,busy=false){
  if(!columns.length)return '<p class="empty">Bungie did not expose active/selectable weapon sockets for this item. Refresh before equipping.</p>';
  return columns.map(column=>{

@@ -1,3 +1,6 @@
+/**
+ * Reads public Bungie manifest components and compacts them into a versioned definition snapshot. Manifest pools describe potential rolls, not the player’s actual options.
+ */
 import {currentDropCatalog,AVAILABILITY_SCHEMA} from './availability.mjs';
 export const BUNGIE = 'https://www.bungie.net';
 export const ENDPOINT = BUNGIE + '/Platform/Destiny2/Manifest/';
@@ -9,6 +12,7 @@ const damageName = {1:'Kinetic',2:'Arc',3:'Solar',4:'Void',6:'Stasis',7:'Strand'
 const slotName = {1498876634:'Kinetic slot',2465295065:'Energy slot',953998645:'Power slot'};
 function display(x){return x?.displayProperties||{}}
 function validPlug(x){const d=display(x);return !!(d.name && !/^empty |^default /i.test(d.name) && perkTypes.test(x?.itemTypeDisplayName||''));}
+/** Combine public definitions into compact weapon and perk records. Preserve actual socket indexes, source evidence and unique eligible plug hashes. */
 export function compactManifest(version, inventory, sets, damage, statDefs, collectibles, vendors, activities){
   const eligible=currentDropCatalog(inventory,collectibles,vendors,activities);
   const weapons=[], perks={};
@@ -57,7 +61,9 @@ export function compactManifest(version, inventory, sets, damage, statDefs, coll
   weapons.sort((a,b)=>a.name.localeCompare(b.name)||a.id-b.id);
   return {availabilitySchema:AVAILABILITY_SCHEMA,version,generatedAt:new Date().toISOString(),weapons,perks};
 }
+/** Read and validate public manifest metadata before downloading definitions. */
 export async function getMeta(){const r=await fetch(ENDPOINT,{cache:'no-cache',credentials:'omit'});if(!r.ok)throw Error('Bungie returned HTTP '+r.status);const j=await r.json();if(!j.Response?.version)throw Error(j.Message||'No manifest response');return j.Response;}
+/** Download English manifest components in the required argument order; report progress and compact the result. */
 export async function downloadManifest(meta,onProgress=()=>{}){
   const paths=meta.jsonWorldComponentContentPaths?.en;if(!paths)throw Error('English manifest unavailable');
   const values=[];

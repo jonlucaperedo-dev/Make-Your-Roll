@@ -1,5 +1,8 @@
+/**
+ * Offline regression suite using synthetic API responses and IDs only. Tests OAuth/storage, owned copies and plug validation, matrix/tiles, recommendations, equip paths, cache lag and action pacing.
+ */
 import assert from 'node:assert/strict';
-import {authUrl,checkedCallback,oauthError,safeId,profileCopies,liveColumns,matchingOwned,validateSelection,executeEquip,BungieClient,exchangeCode,reconcileVerifiedEquip} from './bungie-account.mjs';
+import {authUrl,checkedCallback,oauthError,safeId,profileCopies,liveColumns,matchingOwned,validateSelection,executeEquip,BungieClient,exchangeCode,reconcileVerifiedEquip} from '../src/account/bungie-account.mjs';
 const id='6917530123456789234',guardian='2305843009261234567',other='2305843009269999999';
 const definition={id:111,name:'Test weapon',columns:[{index:0,label:'Frame'},{index:1,label:'Trait 1'},{index:2,label:'Trait 2'}]};
 const baseSockets=[{plugHash:10,isVisible:true,isEnabled:true},{plugHash:11,isVisible:true,isEnabled:true},{plugHash:21,isVisible:true,isEnabled:true}];
@@ -51,7 +54,7 @@ console.log('PASS: OAuth state and public-client token exchange; exact 64-bit ID
  } finally { globalThis.fetch=savedFetch; }
  console.log('PASS: browser-native fetch receiver for OAuth and API calls.');
 
-const {ownedMatrixMarkup}=await import('./owned-matrix.mjs');
+const {ownedMatrixMarkup}=await import('../src/arsenal/owned-matrix.mjs');
 const matrixColumns=liveColumns(definition,baseSockets,reusable);
 const matrix=ownedMatrixMarkup(matrixColumns,{0:10,1:12,2:21},hash=>({name:'Perk '+hash,icon:'',enhanced:hash===12}),()=>'',false);
 assert.equal((matrix.match(/class="matrix-column"/g)||[]).length,3);
@@ -64,7 +67,7 @@ assert.match(ownedMatrixMarkup(matrixColumns,{},()=>({name:'<unsafe>'}),()=>'',t
 assert.match(ownedMatrixMarkup([],{},()=>({}),()=>''),/did not expose/);
 console.log('PASS: compact owned matrix, one selectable icon per plug, active/selected/enhanced indicators.');
 
-const {groupOwnedCopies,uniqueRollCount,matchingEntries,canKeepOtherPerks,completeOwnedRoll,activeRoll,randomOwnedRoll}=await import('./owned-groups.mjs');
+const {groupOwnedCopies,uniqueRollCount,matchingEntries,canKeepOtherPerks,completeOwnedRoll,activeRoll,randomOwnedRoll}=await import('../src/arsenal/owned-groups.mjs');
 const mock=(id,hash,sets)=>({id,hash,definition,sets});
 const makeCols=w=>w.sets.map((ids,i)=>({index:i,label:'Socket '+i,ids,active:ids[0]}));
 const grouped=groupOwnedCopies([mock('a',111,[[1],[11,12],[21]]),mock('b',111,[[1],[12],[21,22]]),mock('c',111,[[1],[11,12],[21]]),mock('d',222,[[1],[11],[22]])],makeCols);
@@ -86,7 +89,7 @@ for(let i=0;i<60;i++){
 }
 console.log('PASS: grouped copies, exact union of rolls, no impossible cross-copy combinations, randomized count verification.');
 
-const {createAuthStore,ACCESS_KEY,REMEMBER_KEY}=await import('./auth-store.mjs');
+const {createAuthStore,ACCESS_KEY,REMEMBER_KEY}=await import('../src/account/auth-store.mjs');
 const fakeStorage=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)}};
 let now=1000;const tab=fakeStorage(),browser=fakeStorage(),clock=()=>now,cfg={clientId:'123',apiKey:'public-key'};
 const sessions=createAuthStore(tab,browser,clock);
@@ -105,7 +108,7 @@ const expired=new BungieClient({apiKey:'test',token:'expired',expires:Date.now()
 await assert.rejects(expired.memberships(),e=>e.code==='AUTH_EXPIRED');
 console.log('PASS: remembered browser, reload, expiration cleanup, sign-out, rejected token, no refresh secret.');
 
-const {planSend}=await import('./owned-groups.mjs');
+const {planSend}=await import('../src/arsenal/owned-groups.mjs');
 const preferred={copy:{...copy,id:'1',equipped:true,characterId:other,location:'Equipped',transferStatus:1}};
 const vault={copy:{...copy,id:'2'}};
 const onTarget={copy:{...copy,id:'3',characterId:guardian,location:'Character'}};
@@ -118,7 +121,7 @@ assert.match(planSend([preferred],'1',guardian,canSend).reason,/Unequip/);
 assert.equal(planSend([],null,guardian,canSend).entry,null);
 console.log('PASS: one-click Guardian plans choose a valid exact copy, honor preferred copy, or disable unsupported destinations.');
 
-const {matchesOwnedWeapon,normalizeSlot,groupStats,sortOwnedGroups,normalizePerkDefinition}=await import('./arsenal-view.mjs');
+const {matchesOwnedWeapon,normalizeSlot,groupStats,sortOwnedGroups,normalizePerkDefinition}=await import('../src/arsenal/arsenal-view.mjs');
 const solar={...copy,gearTier:5,power:550,definition:{...definition,name:'Abyss Defiant',type:'Auto Rifle',slot:'Energy slot',element:'Solar',rarity:'Legendary'}};
 assert.equal(normalizeSlot('Energy slot'),'energy');
 assert.equal(matchesOwnedWeapon(solar,{query:'solar heal clip',slot:'energy',tier:'5'},['Heal Clip','Incandescent']),true);
@@ -131,7 +134,7 @@ assert.equal(normalizePerkDefinition({displayProperties:{name:'Precision Frame',
 assert.equal(normalizePerkDefinition({}),null);
 console.log('PASS: owned search tokens and filters, group sorting, missing perk definition normalization.');
 
-const {elementInfo,weaponTileMarkup}=await import('./weapon-tiles.mjs');
+const {elementInfo,weaponTileMarkup}=await import('../src/arsenal/weapon-tiles.mjs');
 for(const element of ['Kinetic','Arc','Solar','Void','Stasis','Strand'])assert.match(elementInfo(element).icon,/^\/common\/destiny2_content\/icons\/DestinyDamageTypeDefinition_/);
 assert.equal(elementInfo('Unknown').icon,'');
 assert.equal(elementInfo('constructor').key,'unknown');
@@ -159,7 +162,7 @@ await api.character(member,guardian);assert.match(body.url,/\/Character\/2305843
 await api.item(member,id);assert.match(body.url,/components=300,305,307,310$/);
 console.log('PASS: duplicate count badges, destination cache fallback, explicit equip despite stale canEquip, rejection and verified/not-verified results.');
 
-const {recommendOwnedRoll,scorePerk}=await import('./god-rolls.mjs');
+const {recommendOwnedRoll,scorePerk}=await import('../src/arsenal/god-rolls.mjs');
 const demoDefs={10:{name:'Frame'},11:{name:'Heal Clip'},12:{name:'Keep Away'},21:{name:'Incandescent'},22:{name:'Precision Instrument'},23:{name:'Demolitionist'}};
 const godDef={name:'Solar Auto',type:'Auto Rifle',element:'Solar',ammo:'Primary',slot:'Energy slot'};
 const cg=(id,sets,tier=5)=>({id,hash:999,definition:godDef,sets,gearTier:tier,power:500});
@@ -174,7 +177,7 @@ assert.ok(scorePerk({name:'Bait and Switch'},{label:'Trait 2'},{type:'Rocket Lau
 for(let i=0;i<30;i++){const cs=Array.from({length:4},(_,j)=>cg('x'+j,[[10],[11,12,23].filter(()=>Math.random()>.5),[21,22].filter(()=>Math.random()>.5)].map(a=>a.length?a:[10])));const g=groupOwnedCopies(cs,colFor)[0];for(const mode of ['pve','pvp'])assert.ok(matchingEntries(g,recommendOwnedRoll(g,mode,id=>demoDefs[id]).selection).length);}
 console.log('PASS: PvE/PvP recommendations choose distinct compatible owned rolls, contextual scoring and no fabricated combinations.');
 
-const {collectShinyIds,ownedVersionKind,showOwnedVersion}=await import('./shiny-variants.mjs');
+const {collectShinyIds,ownedVersionKind,showOwnedVersion}=await import('../src/catalog/shiny-variants.mjs');
 const currentSet=new Set([111]),shinySet=new Set([222]);
 assert.equal(ownedVersionKind(111,currentSet,shinySet),'current');assert.equal(ownedVersionKind(222,currentSet,shinySet),'shiny');assert.equal(ownedVersionKind(333,currentSet,shinySet),'archived');
 assert.equal(showOwnedVersion(222,currentSet,shinySet),true);assert.equal(showOwnedVersion(333,currentSet,shinySet),false);assert.equal(showOwnedVersion(333,currentSet,shinySet,true),true);

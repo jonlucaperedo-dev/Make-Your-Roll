@@ -1,3 +1,6 @@
+/**
+ * Rule-based PvE/PvP recommendations over actually owned rolls. Scores traits, equipment context and synergies; it does not collect player statistics or claim community popularity.
+ */
 // Local, explainable heuristics for the best available OWNED roll, not popularity data.
 const names=s=>new Set(s.toLowerCase().split('|'));
 const PVE_CLEAR=names("Incandescent|Voltshot|Destabilizing Rounds|Jolting Feedback|Headstone|Hatchling|Kinetic Tremors|Explosive Payload|Firefly|Dragonfly|Chain Reaction|Rolling Storm|Burning Ambition|Meganeura|Crystalline Corpsebloom|Demoralize|Tear|Slice|Bewildering Burst|Ancillary Ordinance|Chill Clip|Explosive Head");
@@ -28,6 +31,7 @@ const SYNERGIES=[
 const norm=v=>String(v||'').trim().toLowerCase().replace(/^enhanced\s+/,'');
 const role=(c)=>/^trait\s*\d*$/i.test(c.label||'')||norm(c.type)==='trait'?'trait':/origin/i.test(c.label||c.type||'')?'origin':/frame|intrinsic/i.test(c.label||c.type||'')?'frame':'hardware';
 function context(w){const type=norm(w.type),ammo=norm(w.ammo),heavy=ammo==='heavy'||/power/i.test(w.slot||''),special=ammo==='special'||/sniper|shotgun|fusion|trace rifle|glaive|grenade launcher/i.test(type);return {type,heavy,special,precision:/sniper|linear fusion|scout|hand cannon|pulse rifle|bow/i.test(type),close:/shotgun|sidearm|submachine|fusion/i.test(type),burst:heavy||special};}
+/** Assign a mode- and weapon-context-dependent score and human-readable justification to one perk. */
 export function scorePerk(p,c,w,mode){
  const name=norm(p.name),d=norm(p.description),k=role(c),x=context(w);
  let score=0,reason='';
@@ -66,6 +70,7 @@ export function scorePerk(p,c,w,mode){
  if(p.enhanced&&score>0)score+=.35;
  return {score,reason:reason||'Available owned perk'};
 }
+/** Score complementary trait pairs without considering combinations across different copies. */
 function synergy(previous,next,mode,w){
  if(mode==='pve'){
   for(const [a,b,value,why] of SYNERGIES)if((previous.name===a&&next.name===b)||(previous.name===b&&next.name===a))return {score:value,reason:why};
@@ -75,6 +80,7 @@ function synergy(previous,next,mode,w){
  return {score:0,reason:''};
 }
 const compare=(a,b)=>b.score-a.score||b.tier-a.tier||b.active-a.active||b.power-a.power||a.copyId.localeCompare(b.copyId);
+/** Search feasible rolls per physical copy using bounded beam search; return the best scored selection and reason or null. */
 export function recommendOwnedRoll(group,mode,perkFor){
  if(!group?.columns.length||!['pve','pvp'].includes(mode))return null;
  let best=null;

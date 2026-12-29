@@ -1,3 +1,6 @@
+/**
+ * Bungie OAuth and authenticated inventory API. Validates exact instances, serializes write actions, and verifies transfer, socket and equip results. IDs are strings to avoid JavaScript integer precision loss.
+ */
 export const BUNGIE='https://www.bungie.net';
 export const CALLBACK='https://jonlucaperedo-dev.github.io/Make-Your-Roll/inventory.html';
 export const ORIGIN='https://jonlucaperedo-dev.github.io';
@@ -6,11 +9,15 @@ const PLATFORM=BUNGIE+'/Platform';
 const browserFetch=(...args)=>globalThis.fetch(...args);
 export const COMPONENTS='100,102,200,201,205,300,305,310';
 const ID=/^\d{1,20}$/;
+/** Validate a numeric ID without rounding a 64-bit Bungie identifier. Reject unsafe numeric inputs. */
 export function safeId(value,label='ID'){if(typeof value==='number'&&!Number.isSafeInteger(value))throw Error('Unsafe '+label+' received from Bungie');const s=String(value??'');if(!ID.test(s))throw Error('Invalid '+label);return s;}
+/** Build the public-client authorization URL with a caller-generated state nonce. */
 export function authUrl(clientId,state){
  const u=new URL(BUNGIE+'/en/OAuth/Authorize');u.searchParams.set('client_id',safeId(clientId,'client ID'));u.searchParams.set('response_type','code');u.searchParams.set('state',state);return u.href;
 }
+/** Generate a cryptographically random OAuth state nonce. */
 export function freshState(){return Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');}
+/** Translate common OAuth failures into actionable, redacted messages. */
 export function oauthError(error,description=''){
  const detail=String(description||'').trim();
  if(/OriginHeaderDoesNotMatchKey|Origin header does not match/i.test(detail))return 'Bungie rejected this site’s Origin Header. In your Bungie application settings set Origin Header to '+ORIGIN+' (no path or trailing slash), save, and sign in again.';
@@ -20,12 +27,14 @@ export function oauthError(error,description=''){
  const safeDetail=detail.replace(/[A-Za-z0-9_-]{24,}/g,'[redacted]').slice(0,160);
  return 'Bungie sign-in failed ('+String(error||'unknown error')+').'+(safeDetail?' '+safeDetail:' Check application settings and try again.');
 }
+/** Validate pending state and age before returning the single-use authorization code. */
 export function checkedCallback(params,pending,now=Date.now()){
  if(!pending||typeof pending.state!=='string'||pending.state!==params.get('state')||now-pending.at>600000||pending.at>now)throw Error('Sign-in session expired or state did not match. Start again.');
  if(params.get('error'))throw Error(oauthError(params.get('error'),params.get('error_description')));
  const code=params.get('code');if(!code)throw Error('Bungie did not return an authorization code.');
  return code;
 }
+/** Exchange an authorization code for a bounded short-lived access token using the public client. */
 export async function exchangeCode(cfg,code,fetcher=browserFetch){
  const res=await fetcher(PLATFORM+'/App/OAuth/token/',{method:'POST',credentials:'include',cache:'no-store',headers:{'Content-Type':'application/x-www-form-urlencoded','X-API-Key':cfg.apiKey},body:new URLSearchParams({grant_type:'authorization_code',code,client_id:cfg.clientId})});
  let json;try{json=await res.json();}catch{throw Error('Bungie token endpoint did not return JSON. Verify your registered Origin and public client.');}
@@ -35,6 +44,7 @@ export async function exchangeCode(cfg,code,fetcher=browserFetch){
 }
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 export class AuthExpiredError extends Error{constructor(){super('Bungie sign-in expired; reconnect to continue.');this.name='AuthExpiredError';this.code='AUTH_EXPIRED';}}
+/** Authenticated API client with injected fetch and timing for deterministic tests. Writes are queued; reads and writes respect server throttle hints. */
 export class BungieClient{
  constructor({apiKey,token,expires},fetcher=browserFetch,{now=Date.now,sleep=delay}={}){this.apiKey=apiKey;this.token=token;this.expires=expires;this.fetcher=fetcher;this.now=now;this.sleep=sleep;this.lastWrite=-Infinity;this.lastAction=new Map();this.throttleUntil=0;this.writeQueue=Promise.resolve();}
  async call(path,body){
@@ -74,6 +84,7 @@ export class BungieClient{
  }
  equip(m,id,characterId){return this.call('/Destiny2/Actions/Items/EquipItem/',{itemId:safeId(id),characterId:safeId(characterId),membershipType:Number(m.membershipType)});}
 }
+/** Normalize profile inventory, character inventory and equipment into unique exact weapon instances plus Guardian summaries. Excludes Postmaster and unknown definitions. */
 export function profileCopies(profile,definitions){
  const all=new Map();
  const charData=profile.characters?.data||{};
@@ -93,6 +104,7 @@ export function profileCopies(profile,definitions){
  for(const [id,p] of Object.entries(profile.characterEquipment?.data||{}))for(const item of p.items||[])add(item,'Equipped',safeId(id),true);
  return {characters,copies:[...all.values()]};
 }
+/** Derive selectable socket options from visible active plugs and explicitly enabled, insertable reusable plugs on this exact copy. */
 export function liveColumns(definition,sockets,reusable){
  const columns=[];
  for(const col of definition.columns||[]){
@@ -107,6 +119,7 @@ export function liveColumns(definition,sockets,reusable){
  }
  return columns;
 }
+/** Return physical copies that support every requested socket selection; a definition hash optionally limits matches. */
 export function matchingOwned(copies,requestedWeapon,desired){
  return copies.filter(copy=>{
   if(requestedWeapon&&copy.hash!==Number(requestedWeapon))return false;
@@ -114,6 +127,7 @@ export function matchingOwned(copies,requestedWeapon,desired){
   return Object.entries(desired||{}).every(([idx,id])=>cols.some(c=>c.index===Number(idx)&&c.ids.includes(Number(id))));
  });
 }
+/** Reject missing characters, invalid transfer states, equipped weapons on another Guardian, and unavailable plugs before any write. */
 export function validateSelection(copy,selection,target,characters){
  if(!copy||!characters.some(c=>c.id===target))throw Error('Choose an owned weapon and a destination character.');
  if(copy.equipped&&copy.characterId!==target)throw Error('Unequip this weapon on its current character first; equipped weapons cannot be transferred.');
@@ -126,6 +140,7 @@ export function validateSelection(copy,selection,target,characters){
  return columns;
 }
 // Prefer the small exact-item endpoint. Never infer a vault location from null characterId alone.
+/** Normalize a complete GetItem response; ambiguous location or socket data falls back to the full profile. */
 function itemSnapshot(response,actual){
  const raw=response?.item?.data,instance=response?.instance?.data;
  if(raw?.itemInstanceId&&String(raw.itemInstanceId)!==actual.id||raw?.itemHash&&Number(raw.itemHash)!==actual.hash)throw Error('Bungie returned a different weapon instance.');
@@ -140,10 +155,12 @@ function itemSnapshot(response,actual){
  return {...actual,characterId,location:vault?'Vault':equipped?'Equipped':'Character',equipped,instance,gearTier:instance.gearTier??actual.gearTier,power:instance.primaryStat?.value??actual.power,transferStatus:raw.transferStatus??null,sockets,reusable};
 }
 // GetItem can lag after a transfer. Character inventory is an independent source.
+/** Accept the item snapshot only when its character ID matches the intended destination. */
 function destinationFromItem(response,actual,target){
  if(String(response?.characterId)!==target)return null;
  return itemSnapshot(response,actual);
 }
+/** Recover exact item and socket state from the destination inventory or equipment if GetItem is stale. */
 function destinationFromCharacter(response,actual,target){
  const same=w=>String(w?.itemInstanceId)===actual.id&&Number(w?.itemHash)===actual.hash&&w.bucketHash!==215593132&&![3,4].includes(Number(w.location));
  const equipped=(response?.equipment?.data?.items||[]).find(same);
@@ -154,10 +171,12 @@ function destinationFromCharacter(response,actual,target){
  if(!Array.isArray(sockets)||!reusable||typeof reusable!=='object')return null;
  return {...actual,characterId:target,location:equipped?'Equipped':'Character',equipped:!!equipped,instance,gearTier:instance.gearTier??actual.gearTier,power:instance.primaryStat?.value??actual.power,transferStatus:owned.transferStatus??actual.transferStatus,sockets,reusable};
 }
+/** Require every desired socket to be active and not disabled. */
 function selectedAreActive(current,selected){
  return !!current&&Object.entries(selected).every(([idx,h])=>{const s=current.sockets[Number(idx)];return Number(s?.plugHash)===Number(h)&&s?.isEnabled!==false;});
 }
 function fatalRead(e){return e.code==='AUTH_EXPIRED'||/different weapon instance|no longer in the Vault/.test(e.message);}
+/** Attempt a small item read, optionally using the character endpoint as a fallback; retain state for truthful partial results. */
 async function readDestination(client,membership,actual,target,acceptable,allowCharacter=true){
  let retained=null,readError=null;
  try{const current=destinationFromItem(await client.item(membership,actual.id),actual,target);if(current){retained=current;if(acceptable(current))return {current,accepted:true};}}
@@ -168,6 +187,7 @@ async function readDestination(client,membership,actual,target,acceptable,allowC
  }
  return {current:retained,accepted:false,readError};
 }
+/** Read the exact item first; fall back to the profile only when required. Reject stale location and invalid rolls before writes. */
 async function preflight(client,membership,copy,characters,selected,target){
  let actual=null,owners=characters;
  try{actual=itemSnapshot(await client.item(membership,copy.id),copy);}catch(e){if(fatalRead(e))throw e;}
@@ -182,6 +202,7 @@ async function preflight(client,membership,copy,characters,selected,target){
 }
 // Reconcile only a positively verified item. A successful equip displaces the
 // previous weapon in the same slot on that Guardian; no other items are changed.
+/** Patch local inventory with verified weapon state and mark the prior weapon in the same destination slot unequipped. Return null if reconciliation is unsafe. */
 export function reconcileVerifiedEquip(copies,current){
  if(!current?.equipped||!current.characterId||!copies.some(w=>w.id===current.id&&w.hash===current.hash))return null;
  const slot=w=>String(w.definition?.slot||'').toLowerCase().replace(/\s+slot$/,'');
@@ -190,6 +211,7 @@ export function reconcileVerifiedEquip(copies,current){
  return copies.map(w=>w.id===current.id?current:w.equipped&&w.characterId===current.characterId&&slot(w)===targetSlot?{...w,equipped:false,location:'Character',instance:{...w.instance,isEquipped:false},transferStatus:w.transferStatus==null?null:w.transferStatus&~1}:w);
 }
 const POLL=[0,350,750,1500,2500,4000];
+/** Apply an explicit user-selected roll to one Guardian. Skip redundant reads/writes, move through Vault if necessary, verify final selected plugs and equipped state, and preserve completed steps on failure. */
 export async function executeEquip({client,membership,copy,target,selected,characters,onProgress=()=>{},sleep=delay}){
  const steps=[];
  const note=message=>{steps.push(message);onProgress(message,steps.slice());};

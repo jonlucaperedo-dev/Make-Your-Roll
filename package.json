@@ -1,0 +1,16 @@
+{
+  "name": "make-your-roll",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Unofficial Destiny 2 owned weapon roll explorer",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node tests/catalog.test.mjs && node tests/inventory.test.mjs && node tests/layout.test.mjs",
+    "build": "node scripts/build.mjs",
+    "start": "python3 -m http.server 8000 --directory dist",
+    "data:catalog": "node scripts/generate.mjs",
+    "data:owned": "node scripts/generate-owned.mjs",
+    "data:refresh": "npm run data:catalog && npm run data:owned"
+  }
+}

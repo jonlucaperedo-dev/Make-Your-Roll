@@ -1,6 +1,9 @@
-import {BUNGIE} from './manifest.mjs?v=2';
-import {AVAILABILITY_SCHEMA} from './availability.mjs';
-import {optionsFor,poolSize,rollAt,filterPools} from './rolls.mjs';
+/**
+ * Historical unsigned catalog interface, retained for reference. Not linked from the live site or included in production builds. The current app is src/arsenal/inventory-ui.mjs.
+ */
+import {BUNGIE} from '../src/catalog/manifest.mjs?v=2';
+import {AVAILABILITY_SCHEMA} from '../src/catalog/availability.mjs';
+import {optionsFor,poolSize,rollAt,filterPools} from '../src/catalog/rolls.mjs';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const pathUrl=path=>typeof path==='string'&&/^\/(?:common|img)\/[A-Za-z0-9_./-]+$/.test(path)?BUNGIE+path:'';
@@ -19,6 +22,7 @@ function choiceOptions(el,values,label){
   el.innerHTML='<option value="">'+esc(label)+'</option>'+values.map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('');
   if(values.includes(prev))el.value=prev;
 }
+/** Apply the old public catalog snapshot and rebuild search/filter state. */
 function applyData(d){
   if(d?.availabilitySchema!==AVAILABILITY_SCHEMA||!Array.isArray(d.weapons)||!d.weapons.every(w=>w.sources?.length&&w.gear))throw Error('Current-drop catalog is unavailable');
   data=d;byId=new Map(data.weapons.map(w=>[w.id,w]));nameCounts=new Map();
@@ -54,6 +58,7 @@ function filterWeapons(){
   return data.weapons.filter(w=>(!q||w.name.toLowerCase().includes(q)||String(w.id).includes(q))&&(!t||w.type===t)&&(!e||w.element===e)&&(!r||w.rarity===r)&&(!g||w.gear===g)&&(!source||w.sources.includes(source))&&(!p||(p==='multi'?countWeapon(w)>1:countWeapon(w)===1)))
   .sort((a,b)=>{if(q){const exact=(x)=>x.name.toLowerCase()===q?0:x.name.toLowerCase().startsWith(q)?1:2;return exact(a)-exact(b)||a.name.localeCompare(b.name)||catalogOrder(a,b);}return catalogOrder(a,b);});
 }
+/** Render filtered historical catalog results. */
 function renderWeapons(keepScroll=false){
   if(!data)return;const list=$('weaponList'),scroll=list.scrollTop;
   const matches=filterWeapons();$('resultsCount').textContent=fmt(matches.length)+' weapons';
@@ -61,6 +66,7 @@ function renderWeapons(keepScroll=false){
   list.innerHTML=visible.length?visible.map(w=>'<button type="button" role="listitem" class="weapon '+(w.id===current?.id?'active':'')+'" data-id="'+w.id+'" aria-label="'+esc(w.name+', '+w.type+', '+w.element+', version '+w.id)+'" '+(w.id===current?.id?'aria-current="true"':'')+'><span class="weapon-thumb">'+img(w.icon)+img(w.watermark,'watermark')+'</span><span class="weapon-info"><span class="name">'+esc(w.name)+'</span><span class="meta">'+esc(w.type+' · '+w.element)+'</span><span class="variant-mark">'+esc(w.gear==='Tiered'?'TIERED':w.gear)+' · '+esc(w.sources[0])+'</span></span></button>').join(''):'<p class="empty">No matching weapons. Try clearing filters.</p>';
   $('moreWeapons').hidden=matches.length<=limit;if(keepScroll)list.scrollTop=scroll;else list.scrollTop=0;
 }
+/** Choose a definition and initialize the theoretical roll selection. */
 function selectWeapon(id,roll={},keepScroll=true){
   const w=byId.get(Number(id));if(!w){$('copyStatus').textContent='This weapon is not in the current drop catalog.';return;}
   current=w;selected={};page=0;detailId=null;
@@ -76,6 +82,7 @@ function selectWeapon(id,roll={},keepScroll=true){
   renderWeapons(keepScroll);renderRoll();renderStats();renderSaved();
 }
 function perkMarkup(id,selectedNow=false,duplicate=false){const p=data.perks[id];return '<button class="perk-button '+(selectedNow?'selected':'')+'" type="button" data-perk="'+id+'" aria-pressed="'+selectedNow+'" title="'+esc(p.name+' (#'+id+'): '+p.description)+'">'+img(p.icon)+'<span class="perk-name">'+esc(p.name)+(p.enhanced?'<span class="enhance-badge">ENHANCED</span>':'')+(duplicate?'<span class="duplicate-badge">#'+id+'</span>':'')+'</span></button>';}
+/** Render the old catalog’s theoretical socket pools. */
 function renderRoll(){
   if(!current)return;const enhanced=$('enhanced').checked;
   $('perkColumns').innerHTML=current.columns.map(c=>{
@@ -93,6 +100,7 @@ function showDetail(id){
   const p=data?.perks[id];
   $('perkDetail').innerHTML=p?img(p.icon)+'<div><b>'+esc(p.name)+(p.enhanced?' · Enhanced':'')+'</b><p>'+esc(p.description||p.type)+'</p></div>':'<span class="muted">Select a perk to view its description.</span>';
 }
+/** Render a page of theoretical combinations without allocating all rolls. */
 function renderCombinations(){
   if(!current)return;const pools=filterPools(current.columns,data.perks,$('enhanced').checked,selected,$('matchSelected').checked);
   const all=poolSize(filterPools(current.columns,data.perks,$('enhanced').checked,{},false));
@@ -109,10 +117,12 @@ function renderCombinations(){
   $('pageLabel').textContent=fmt(page*PAGE+1)+'–'+fmt(Math.min(total,(page+1)*PAGE))+' of '+fmt(total);
   $('prev').disabled=page===0;$('next').disabled=page>=pages-1;
 }
+/** Render manifest stat values, not the signed-in player’s actual stats. */
 function renderStats(){
   const numeric=['Rounds Per Minute','Magazine','Charge Time','Draw Time','Ammo Capacity','Zoom'];
   $('statList').innerHTML=current.stats.length?current.stats.map(s=>'<div><div class="stat-head"><span>'+esc(s.name)+'</span><b class="stat-value">'+s.value+'</b></div>'+(numeric.includes(s.name)?'':'<div class="stat-track"><span style="width:'+Math.max(0,Math.min(100,s.value))+'%"></span></div>')+'</div>').join(''):'<span class="muted">No base stats in this definition.</span>';
 }
+/** Construct a shareable URL for the selected manifest hash and roll. */
 function rollLink(){
   const url=new URL(location.href);const params=new URLSearchParams();params.set('weapon',current.id);
   params.set('roll',Object.entries(selected).map(([k,v])=>k+':'+v).join(','));if($('enhanced').checked)params.set('enhanced','1');url.hash=params.toString();return url.href;
@@ -153,12 +163,13 @@ function db(){
 async function cacheGet(){try{const d=await db();return await new Promise((resolve,reject)=>{const r=d.transaction('data').objectStore('data').get('manifest');r.onsuccess=()=>{d.close();resolve(r.result)};r.onerror=()=>{d.close();reject(r.error)}});}catch{return null;}}
 async function cachePut(value){try{const d=await db();const t=d.transaction('data','readwrite');t.objectStore('data').put(value,'manifest');t.oncomplete=t.onerror=()=>d.close();}catch{}}
 function finishWorker(){worker?.terminate();worker=null;$('refresh').disabled=false;}
+/** Check or refresh public manifest data via a module worker. */
 function startWorker(action){
   if(worker)return;
   $('refresh').disabled=true;
   status(action==='refresh'?'Checking Bungie…':'Checking live version…');
   try{
-    worker=new Worker('./refresh.mjs?v=2',{type:'module'});
+    worker=new Worker(new URL('./refresh.mjs?v=2',import.meta.url),{type:'module'});
     worker.onmessage=e=>{const m=e.data;
       if(m.type==='version'){
         if(m.version===data.version){status('Bungie manifest current','live');finishWorker();}
@@ -172,9 +183,10 @@ function startWorker(action){
     worker.postMessage({action:'check'});
   }catch(e){status('Using saved manifest','warn');finishWorker();}
 }
+/** Load cached or checked-in public catalog for the historical interface. */
 async function init(){
   bind();try{
-    const response=await fetch('./data.json?schema='+AVAILABILITY_SCHEMA,{cache:'no-cache'});if(!response.ok)throw Error('Catalog unavailable');const snapshot=await response.json();
+    const response=await fetch('./data/data.json?schema='+AVAILABILITY_SCHEMA,{cache:'no-cache'});if(!response.ok)throw Error('Catalog unavailable');const snapshot=await response.json();
     const cached=await cacheGet();applyData(cached?.availabilitySchema===AVAILABILITY_SCHEMA&&cached?.generatedAt>snapshot.generatedAt?cached:snapshot);
     startWorker('check');
   }catch(e){status('Catalog unavailable','warn');$('hero').innerHTML='<div class="hero-text"><h2>Unable to load catalog</h2><p>'+esc(e.message)+'</p><button class="subtle" onclick="location.reload()">Try again</button></div>';}

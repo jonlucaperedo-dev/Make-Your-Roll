@@ -1,7 +1,10 @@
+/**
+ * Offline assertions for the checked-in catalog: active-source policy, exact sample versions, no retired examples, valid perk references, and permutation/selection math.
+ */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {optionsFor,poolSize,rollAt,filterPools} from './rolls.mjs';
-const d=JSON.parse(fs.readFileSync('data.json'));
+import {optionsFor,poolSize,rollAt,filterPools} from '../src/catalog/rolls.mjs';
+const d=JSON.parse(fs.readFileSync(new URL('../data/data.json',import.meta.url)));
 assert.ok(d.weapons.length>250&&d.weapons.length<1200);assert.ok(Object.keys(d.perks).length>500);
 assert.equal(d.availabilitySchema,2);
 assert.equal(new Set(d.weapons.map(w=>w.name.toLowerCase()+'|'+w.type)).size,d.weapons.length);

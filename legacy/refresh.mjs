@@ -1,4 +1,7 @@
-import {getMeta,downloadManifest} from './manifest.mjs?v=2';
+/**
+ * Historical catalog web worker, retained with the old UI. Receives check/refresh actions and posts version, progress, catalog, or error messages.
+ */
+import {getMeta,downloadManifest} from '../src/catalog/manifest.mjs?v=2';
 self.onmessage=async e=>{
   try {
     const meta=await getMeta();

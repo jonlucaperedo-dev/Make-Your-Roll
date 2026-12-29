@@ -1,3 +1,6 @@
+/**
+ * Browser session store. Always uses short-lived public-client tokens, optionally remembers them on a trusted browser, and removes expired or mismatched records.
+ */
 // Only short-lived Bungie public-client access tokens are retained. No client secret or refresh token.
 export const ACCESS_KEY='myr.oauth.access.v1', REMEMBER_KEY='myr.oauth.remember.v1';
 const validConfig=c=>!!c&&/^\d{1,20}$/.test(String(c.clientId))&&typeof c.apiKey==='string'&&c.apiKey.length>0;
@@ -6,6 +9,7 @@ const read=(s,k)=>{try{return JSON.parse(s?.getItem(k)||'null');}catch{return nu
 const write=(s,k,v)=>{try{if(!s)return false;s.setItem(k,JSON.stringify(v));return true;}catch{return false;}};
 const remove=(s,k)=>{try{s?.removeItem(k);}catch{}};
 const sameConfig=(a,b)=>a?.clientId===b?.clientId&&a?.apiKey===b?.apiKey;
+/** Construct a store using injected session/local storage and clock; returns load, save, remember, clearAccess and forget methods. */
 export function createAuthStore(tab,browser,clock=Date.now){
  function remember(){const cfg=read(browser,REMEMBER_KEY);return validConfig(cfg)?configOf(cfg):null;}
  function valid(record){return record&&validConfig(record.cfg)&&typeof record.token==='string'&&record.token.length>0&&Number.isFinite(record.expires)&&record.expires>clock()&&record.expires<=clock()+3600000;}

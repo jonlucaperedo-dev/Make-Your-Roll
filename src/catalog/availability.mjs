@@ -1,3 +1,6 @@
+/**
+ * Conservative current-drop policy. Collects positive evidence, resolves current reward sources, classifies gear, and selects the newest eligible version per name/type.
+ */
 // Obtainability is separate from item existence. The current manifest retains years of retired items.
 // Positive evidence only: actively dropped category / drop attunement, present-day named raid,
 // dungeon, destination or mission, direct current activity reward, or a current random engram.
@@ -27,6 +30,7 @@ const CLASSIC={
 };
 const EXOTIC_MISSIONS=names("Dead Man's Tale|Dead Messenger|Revision Zero|Outbreak Perfected|Whisper of the Worm|Vexcalibur|Wish-Keeper|Choir of One|Slayer's Fang|Wolfsbane");
 const countPlugs=(w,inventory)=>w.sockets?.socketEntries?.map(e=>inventory[e.singleInitialItemHash]).filter(Boolean)||[];
+/** Classify gear from its actual tiering/crafting socket identifiers, release metadata, and rarity. */
 export function classifyGear(w,inventory){
   const plugs=countPlugs(w,inventory).map(p=>p.plug?.plugCategoryIdentifier||'');
   if(w.inventory?.tierTypeName==='Exotic')return 'Exotic';
@@ -41,6 +45,7 @@ function kind(w,inventory){return classifyGear(w,inventory);}
 function key(w){return normal(w.displayProperties.name)+'|'+normal(w.itemTypeDisplayName);}
 function eligible(w){return w?.itemType===3&&w.equippable&&w.inventory&&w.displayProperties?.name&&!w.redacted&&!w.blacklisted&&!w.isHolofoil;}
 const rankKind={'Tiered':4,'Tier-upgradable':3,'Craftable':2,'Legacy':1,'Exotic':1};
+/** Return a map of positively sourced weapon hashes to source, evidence, gear classification and release metadata. Deduplicates by normalized name and type. */
 export function currentDropCatalog(inventory,collectibles,vendors,activities){
   const candidates=Object.values(inventory).filter(eligible), byKey=new Map();
   for(const w of candidates){const k=key(w);if(!byKey.has(k))byKey.set(k,[]);byKey.get(k).push(w);}
