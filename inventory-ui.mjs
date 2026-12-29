@@ -4,7 +4,8 @@ import {ownedMatrixMarkup} from './owned-matrix.mjs?v=2';
 import {APP_CLIENT_ID,APP_API_KEY} from './public-app-config.mjs';
 import {createAuthStore,REMEMBER_KEY} from './auth-store.mjs?v=1';
 import {matchesOwnedWeapon,groupStats,sortOwnedGroups,normalizePerkDefinition} from './arsenal-view.mjs?v=1';
-import {weaponTileMarkup} from './weapon-tiles.mjs?v=2';
+import {weaponTileMarkup} from './weapon-tiles.mjs?v=3';
+import {ownedVersionKind,showOwnedVersion} from './shiny-variants.mjs?v=1';
 import {recommendOwnedRoll} from './god-rolls.mjs?v=1';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
@@ -16,7 +17,7 @@ const storage=name=>{try{return window[name];}catch{return null;}};
 const authStore=createAuthStore(storage('sessionStorage'),storage('localStorage'));
 let recommendedRolls={},reconnecting=false,slotFilter='',perkLookupBudget=40,lastPerkDetail=null;
 const missingPerks=new Set();
-let client=null,memberships=[],membership=null,definitions={},perkDefs={},catalog=null,currentIds=new Set(),characters=[],copies=[],groups=[],group=null,copy=null,cols=[],selected={},limit=60,busy=false,request={},requestWeapon=null,loadId=0;
+let client=null,memberships=[],membership=null,definitions={},perkDefs={},catalog=null,currentIds=new Set(),shinyIds=new Set(),characters=[],copies=[],groups=[],group=null,copy=null,cols=[],selected={},limit=60,busy=false,request={},requestWeapon=null,loadId=0;
 const platformNames={1:'Xbox',2:'PlayStation',3:'Steam',4:'Blizzard',5:'Stadia',6:'Epic',10:'Demon'};
 function message(id,text,error=false,success=false){const el=$(id);el.textContent=text;el.className='notice'+(error?' error':success?' success':'');}
 function setStatus(text,connected=false){$('loginStatus').className='status'+(connected?' live':'');$('loginStatus').innerHTML='<i></i><span>'+esc(text)+'</span>';}
@@ -47,11 +48,11 @@ function logout(clearRemembered=true){document.body.classList.remove('connected-
  sessionRemove(PENDING);$('copyList').innerHTML='';$('ownedColumns').innerHTML='';$('profileTitle').textContent='Your account';$('inventoryCount').textContent='';$('connectForm').querySelector('button[type=submit]').disabled=false;$('inventoryPanel').hidden=true;$('authPanel').hidden=false;$('signOut').hidden=true;setStatus('Not connected');message('authMessage','Signed out. Your access token has been cleared.',false,true);
 }
 async function loadCatalog(){
- const [live,index]=await Promise.all([fetch('./data.json?schema=2',{cache:'no-cache'}),fetch('./owned-index.json?v=1',{cache:'no-cache'})]);
- if(!live.ok||!index.ok)throw Error('Could not load weapon definitions.');
+ const [live,index,shiny]=await Promise.all([fetch('./data.json?schema=2',{cache:'no-cache'}),fetch('./owned-index.json?v=1',{cache:'no-cache'}),fetch('./shiny-index.json?v=1',{cache:'no-cache'})]);
+ if(!live.ok||!index.ok||!shiny.ok)throw Error('Could not load weapon or shiny variant definitions. Refresh the page.');
  catalog=await live.json();const owned=await index.json();
  if(catalog.availabilitySchema!==2)throw Error('Current drop catalog unavailable; reload the page.');
- currentIds=new Set(catalog.weapons.map(w=>w.id));
+ currentIds=new Set(catalog.weapons.map(w=>w.id));const shinyData=await shiny.json();shinyIds=new Set((shinyData.ids||[]).map(Number));
  definitions={...owned.weapons,...Object.fromEntries(catalog.weapons.map(w=>[w.id,w]))};perkDefs={...owned.perks,...catalog.perks};
  requestWeapon=definitions[request.id]||null;
  if(requestWeapon){$('ownedSearch').value=requestWeapon.name;$('matchLabel').hidden=!Object.keys(request.desired).length;$('matchRequest').checked=true;}
@@ -77,20 +78,20 @@ async function refreshInventory(preserve=false){
   const raw=await client.profile(membership);if(generation!==loadId)return;
   if(!raw.profileInventory?.data||!raw.characters?.data||!raw.characterInventories?.data||!raw.characterEquipment?.data)throw Error('Bungie did not return the complete private inventory. Check the Read Destiny Inventory and Vault permission.');
   ({characters,copies}=profileCopies(raw,definitions));group=null;copy=null;selected={};cols=[];
-  const count=copies.length,active=copies.filter(w=>currentIds.has(w.hash)).length;
-  $('inventoryCount').textContent='Live inventory · '+fmt(active)+' current weapon copies';
+  const count=copies.length,active=copies.filter(w=>ownedVersionKind(w.hash,currentIds,shinyIds)==='current').length,shinyCount=copies.filter(w=>shinyIds.has(w.hash)).length;
+  $('inventoryCount').textContent='Live inventory · '+fmt(active)+' current weapon copies'+(shinyCount?' · '+fmt(shinyCount)+' shiny':'');
   $('inventoryMetrics').innerHTML=[[new Set(copies.map(w=>w.hash)).size,'Weapon versions'],[count,'Owned copies'],[copies.filter(w=>w.location==='Vault').length,'Vault'],[copies.filter(w=>w.equipped).length,'Equipped']].map(([v,n])=>'<div class="metric"><strong>'+fmt(v)+'</strong><span>'+n+'</span></div>').join('');
   const values=k=>[...new Set(copies.map(w=>w.definition[k]).filter(Boolean))].sort();
   setOptions('weaponType',[['','All types'],...values('type').map(v=>[v,v])]);setOptions('weaponElement',[['','All elements'],...values('element').map(v=>[v,v])]);setOptions('weaponTier',[['','All tiers'],...[...new Set(copies.map(w=>w.gearTier||0))].sort((a,b)=>b-a).map(v=>[String(v),v?'Tier '+v:'Non-tiered'])]);
   setOptions('ownerChar',[['','All characters'],...characters.map(c=>[c.id,c.name+' · '+c.light])]);
-  renderList(previous);message('inventoryNotice',requestWeapon?'Looking for '+requestWeapon.name+(Object.keys(request.desired).length?' with your selected perks on one owned copy.':'.')+' Only your owned copies are shown; older versions are hidden unless enabled.':'Inventory loaded. Duplicate copies are combined; older versions are hidden by default.');setStatus('Bungie connected',true);
+  renderList(previous);message('inventoryNotice',requestWeapon?'Looking for '+requestWeapon.name+(Object.keys(request.desired).length?' with your selected perks on one owned copy.':'.')+' Only your owned copies are shown; shiny versions are included, and older non-shiny versions are hidden unless enabled.':'Inventory loaded. Duplicate copies are combined. Shiny weapons are always included; older non-shiny versions are hidden by default.');setStatus('Bungie connected',true);
  }catch(e){if(generation!==loadId)return;if(e.code==='AUTH_EXPIRED'){reconnectExpired();return;}message('inventoryNotice',e.message||String(e),true);setStatus('Profile read failed');}
  finally{if(generation===loadId)updateBusy(false);}
 }
 function filteredCopies(){
  const filters={query:$('ownedSearch').value,slot:slotFilter,type:$('weaponType').value,element:$('weaponElement').value,tier:$('weaponTier').value},loc=$('location').value,owner=$('ownerChar').value,arch=$('includeArchived').checked,match=!$('matchLabel').hidden&&$('matchRequest').checked;
  return copies.filter(w=>{
-  if(!arch&&!currentIds.has(w.hash))return false;
+  if(!showOwnedVersion(w.hash,currentIds,shinyIds,arch))return false;
   const names=filters.query?liveColumns(w.definition,w.sockets,w.reusable).flatMap(c=>c.ids.map(id=>perkDefs[id]?.name||'')):[];
   if(!matchesOwnedWeapon(w,filters,names))return false;
   if(loc&&w.location!==loc)return false;if(owner&&w.characterId!==owner)return false;
@@ -109,8 +110,8 @@ function renderList(previous=null){
  const list=$('copyList');$('ownedCount').textContent=fmt(groups.length)+' weapons · '+fmt(rows.length)+' copies';$('moreCopies').hidden=groups.length<=limit;
  list.innerHTML=groups.length?groups.slice(0,limit).map(g=>{
   const w=g.entries[0].copy,stats=groupStats(g),locations=[...new Set(g.entries.map(e=>locationLabel(e.copy)))];
-  return weaponTileMarkup(g,{...stats,locations:locations.join(' / '),current:currentIds.has(w.hash)},img,g.key===state.key,busy);
- }).join(''):'<p class="empty">No matching owned weapons. Try another search or include archived copies.</p>';
+  return weaponTileMarkup(g,{...stats,locations:locations.join(' / '),current:currentIds.has(w.hash),shiny:shinyIds.has(w.hash)},img,g.key===state.key,busy);
+ }).join(''):'<p class="empty">No matching owned weapons. Try another search or include older non-shiny copies.</p>';
  const next=groups.find(g=>g.key===state.key)||groups[0];if(next)selectGroup(next.key,next.key===state.key?state:null);else resetCopy();
 }
 function resetCopy(){group=null;copy=null;cols=[];selected={};$('copyDetails').hidden=true;$('ownedHero').style.backgroundImage='none';$('ownedHero').innerHTML='<div class="hero-text"><p class="eyebrow">YOUR INVENTORY</p><h2>No weapon selected.</h2><p>Choose a weapon from the catalog.</p></div>';renderEquip();}
@@ -133,7 +134,7 @@ function selectGroup(key,restore=null){
  $('copyDetails').hidden=false;
  const w=group.definition,hero=$('ownedHero');hero.style.backgroundImage=pathUrl(w.image)?'url("'+pathUrl(w.image)+'")':'none';
  const tiers=[...new Set(group.entries.map(e=>tierLabel(e.copy)))],stats=groupStats(group);lastPerkDetail=null;
- hero.innerHTML='<div class="hero-text"><div class="hero-weapon-icon">'+img(w.icon)+'</div><div class="hero-info"><p class="eyebrow">OWNED WEAPON</p><h2>'+esc(w.name)+'</h2><div class="chips"><span class="chip '+esc(w.rarity.toLowerCase())+'">'+esc(w.rarity)+'</span><span class="chip">'+esc(w.type)+'</span><span class="chip element">'+esc(w.element)+'</span><span class="chip gear-chip tiered">'+esc(tiers.join(' / '))+'</span>'+(stats.power?'<span class="chip power-chip">'+stats.power+' highest power</span>':'')+'</div><p class="owned-location">'+group.entries.length+' owned '+(group.entries.length===1?'copy':'copies')+'</p><p class="hero-hash">Manifest ID · '+group.hash+' · '+(currentIds.has(group.hash)?'Current obtainable version':'Archived copies already owned')+'</p></div></div>';
+ hero.innerHTML='<div class="hero-text"><div class="hero-weapon-icon">'+img(w.icon)+'</div><div class="hero-info"><p class="eyebrow">OWNED WEAPON</p><h2>'+esc(w.name)+'</h2><div class="chips"><span class="chip '+esc(w.rarity.toLowerCase())+'">'+esc(w.rarity)+'</span><span class="chip">'+esc(w.type)+'</span><span class="chip element">'+esc(w.element)+'</span><span class="chip gear-chip tiered">'+esc(tiers.join(' / '))+'</span>'+(stats.power?'<span class="chip power-chip">'+stats.power+' highest power</span>':'')+(shinyIds.has(group.hash)?'<span class="chip shiny-chip">✦ SHINY</span>':'')+'</div><p class="owned-location">'+group.entries.length+' owned '+(group.entries.length===1?'copy':'copies')+'</p><p class="hero-hash">Manifest ID · '+group.hash+' · '+(shinyIds.has(group.hash)?'Owned shiny / holofoil variant':currentIds.has(group.hash)?'Current obtainable version':'Archived copies already owned')+'</p></div></div>';
  $('copyList').querySelectorAll('[data-group]').forEach(b=>{const active=b.dataset.group===key;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
  message('equipStatus','');$('equipSteps').innerHTML='';$('matrixAdjustment').textContent='';const total=uniqueRollCount(group);$('ownedCombTitle').textContent=total.toLocaleString('en-US')+' unique owned '+(total===1n?'roll':'rolls');
  syncMatchingCopy(restore?.copyId||first.id);renderRoll();void resolveMissingPerks(group);

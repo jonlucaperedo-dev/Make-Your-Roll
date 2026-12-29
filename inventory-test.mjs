@@ -173,3 +173,11 @@ assert.equal(recommendOwnedRoll({columns:[],entries:[]},'pve',()=>({})),null);
 assert.ok(scorePerk({name:'Bait and Switch'},{label:'Trait 2'},{type:'Rocket Launcher',ammo:'Heavy'},'pve').score>scorePerk({name:'Bait and Switch'},{label:'Trait 2'},{type:'Rocket Launcher',ammo:'Heavy'},'pvp').score);
 for(let i=0;i<30;i++){const cs=Array.from({length:4},(_,j)=>cg('x'+j,[[10],[11,12,23].filter(()=>Math.random()>.5),[21,22].filter(()=>Math.random()>.5)].map(a=>a.length?a:[10])));const g=groupOwnedCopies(cs,colFor)[0];for(const mode of ['pve','pvp'])assert.ok(matchingEntries(g,recommendOwnedRoll(g,mode,id=>demoDefs[id]).selection).length);}
 console.log('PASS: PvE/PvP recommendations choose distinct compatible owned rolls, contextual scoring and no fabricated combinations.');
+
+const {collectShinyIds,ownedVersionKind,showOwnedVersion}=await import('./shiny-variants.mjs');
+const currentSet=new Set([111]),shinySet=new Set([222]);
+assert.equal(ownedVersionKind(111,currentSet,shinySet),'current');assert.equal(ownedVersionKind(222,currentSet,shinySet),'shiny');assert.equal(ownedVersionKind(333,currentSet,shinySet),'archived');
+assert.equal(showOwnedVersion(222,currentSet,shinySet),true);assert.equal(showOwnedVersion(333,currentSet,shinySet),false);assert.equal(showOwnedVersion(333,currentSet,shinySet,true),true);
+assert.deepEqual(collectShinyIds({a:{itemType:3,equippable:true,displayProperties:{name:'Shiny'},isHolofoil:true,hash:222},b:{itemType:3,equippable:true,displayProperties:{name:'Old'},isHolofoil:false,hash:333},c:{itemType:2,equippable:true,displayProperties:{name:'Armor'},isHolofoil:true,hash:444}}),[222]);
+const shinyTile=weaponTileMarkup(tileGroup,{copies:1,shiny:true,current:false},()=>'',false,false);assert.match(shinyTile,/Owned shiny \/ holofoil variant/);assert.doesNotMatch(shinyTile,/Owned archived version/);
+console.log('PASS: owned shiny variants remain visible without claiming retired regular versions are current drops.');

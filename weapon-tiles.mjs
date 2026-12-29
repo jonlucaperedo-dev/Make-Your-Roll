@@ -12,7 +12,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 export function elementInfo(element){const name=String(element||'Unknown'),key=name.trim().toLowerCase();return {name,key:Object.hasOwn(elementIcons,key)?key:'unknown',icon:Object.hasOwn(elementIcons,key)?elementIcons[key]:''};}
 export function weaponTileMarkup(group,summary,imageFor,chosen=false,busy=false){
  const w=group.definition,e=elementInfo(w.element),copies=summary.copies||group.entries.length;
- const info=[w.name,e.name,w.type,copies+' '+(copies===1?'copy':'copies'),summary.tier?'Tier '+summary.tier:'',summary.power?summary.power+' Power':'',summary.locations,summary.current?'Current obtainable version':'Owned archived version'].filter(Boolean).join(' · ');
+ const info=[w.name,e.name,w.type,copies+' '+(copies===1?'copy':'copies'),summary.tier?'Tier '+summary.tier:'',summary.power?summary.power+' Power':'',summary.locations,summary.shiny?'Owned shiny / holofoil variant':summary.current?'Current obtainable version':'Owned archived version'].filter(Boolean).join(' · ');
  const weapon=imageFor(w.icon,'weapon-tile-image','')||'<span class="weapon-tile-fallback" aria-hidden="true">'+esc(String(w.name||'?').slice(0,2).toUpperCase())+'</span>';
  const element=imageFor(e.icon,'weapon-element-icon','')||'<span aria-hidden="true">'+esc(e.name.slice(0,1).toUpperCase())+'</span>';
  const duplicates=copies>1?'<span class="weapon-duplicate-badge" aria-hidden="true" title="'+esc(copies+' total copies')+'">+'+(copies-1)+'</span>':'';

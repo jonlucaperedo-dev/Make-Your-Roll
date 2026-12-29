@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import {getMeta,BUNGIE} from './manifest.mjs';
+import {collectShinyIds} from './shiny-variants.mjs';
 const load=async meta=>{const path=meta.jsonWorldComponentContentPaths.en.DestinyInventoryItemDefinition;const r=await fetch(BUNGIE+path);if(!r.ok)throw Error('Manifest download failed: '+r.status);return r.json();};
 const meta=await getMeta(),inventory=await load(meta);
 const weapons={},perks={};
@@ -21,4 +22,5 @@ for(const w of Object.values(inventory)){
  columns.sort((a,b)=>a.index-b.index);let traits=0;for(const c of columns)c.label=c.type==='Intrinsic'?'Frame / Intrinsic':c.type==='Trait'?'Trait '+(++traits):c.type;
  weapons[w.hash]={id:w.hash,name:d.name,type:w.itemTypeDisplayName,icon:d.icon||'',rarity:w.inventory?.tierTypeName||'',slot:slotName[w.inventory?.bucketTypeHash]||'Other slot',element:elementName[w.defaultDamageType]||'Unknown',columns};
 }
+fs.writeFileSync('shiny-index.json',JSON.stringify({version:meta.version,ids:collectShinyIds(inventory)})+'\n');
 fs.writeFileSync('owned-index.json',JSON.stringify({version:meta.version,weapons,perks}));console.log('Updated owned item lookup:',Object.keys(weapons).length,'weapons',Object.keys(perks).length,'perks');

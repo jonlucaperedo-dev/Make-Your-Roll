@@ -23,7 +23,7 @@ The catalog includes only positively sourced, currently obtainable versions. It 
 Destiny 2 and its artwork are owned by Bungie. This application is unofficial.
 
 ## My Arsenal: sign in, inspect owned rolls, equip
-The homepage redirects to `inventory.html`. The visible catalog is populated exclusively from the signed-in player’s Vault and character inventory; the live-drop dataset is an internal lookup. Archived owned copies are available only through the opt-in inventory toggle.
+The homepage redirects to `inventory.html`. The visible catalog is populated exclusively from the signed-in player’s Vault and character inventory; the live-drop dataset is an internal lookup. Holofoil/shiny weapons that the player actually owns remain visible by default, with their own shiny status. Older non-shiny owned copies are available only through the opt-in inventory toggle. Shiny status is not a claim that the cosmetic version can drop today.
 
 Register a Public OAuth client at https://www.bungie.net/en/Application with:
 - Website: https://jonlucaperedo-dev.github.io/Make-Your-Roll/
@@ -39,7 +39,7 @@ The public app ID and API key are in `public-app-config.mjs`; the user may overr
 - `god-rolls.mjs`: local mode-specific perk scoring and synergistic recommendations, restricted to real owned copies; not community popularity data.
 - `arsenal-view.mjs`: actual-owned weapon search, filters, grouping sort and definition normalization.
 - `inventory-ui.mjs`: renders the signed-in account, Vault/characters, per-copy available perk combinations, one-click Guardian action buttons beside the perk matrix. Clicking a Guardian is the explicit transfer/equip instruction; no browser popup is shown. Each button previews the matching physical copy.
-- `owned-index.json`: definition lookup for actual owned instances, including legacy copies; independent of the active-drop catalog. Regenerate with `node generate-owned.mjs`.
+- `owned-index.json`: definition lookup for actual owned instances, including legacy copies; independent of the active-drop catalog. Regenerate with `node generate-owned.mjs`; it also updates the manifest-derived `shiny-index.json`.
 - `node inventory-test.mjs`: mock OAuth and API tests for allowed combinations, transfers, perks, equip, refusal and verification. No real account writes are performed by tests.
 
 The application will not invent a roll, craft or unlock perks, spend materials, dismantle items, or automatically unequip a weapon from another character. Bungie controls which free socket changes can be made and may restrict actions in-game. A partial failure stops at the failed step and reports what already completed. The site confirms transfer and usable sockets, explicitly calls EquipItem when necessary, and checks GetItem or the destination Guardian’s equipment and sockets. It reports any transfer-only or unverified result accurately. Bungie allows equip only while in orbit, a social space, or offline; game restrictions may prevent it.
