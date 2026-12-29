@@ -1,4 +1,4 @@
-import {BUNGIE,CALLBACK,ORIGIN,authUrl,freshState,checkedCallback,exchangeCode,BungieClient,profileCopies,liveColumns,validateSelection,executeEquip,safeId} from './bungie-account.mjs?v=5';
+import {BUNGIE,CALLBACK,ORIGIN,authUrl,freshState,checkedCallback,exchangeCode,BungieClient,profileCopies,liveColumns,validateSelection,executeEquip,reconcileVerifiedEquip,safeId} from './bungie-account.mjs?v=6';
 import {groupOwnedCopies,uniqueRollCount,matchingEntries,canKeepOtherPerks,completeOwnedRoll,activeRoll,randomOwnedRoll,planSend} from './owned-groups.mjs?v=2';
 import {ownedMatrixMarkup} from './owned-matrix.mjs?v=2';
 import {APP_CLIENT_ID,APP_API_KEY} from './public-app-config.mjs';
@@ -78,15 +78,18 @@ async function refreshInventory(preserve=false){
   const raw=await client.profile(membership);if(generation!==loadId)return;
   if(!raw.profileInventory?.data||!raw.characters?.data||!raw.characterInventories?.data||!raw.characterEquipment?.data)throw Error('Bungie did not return the complete private inventory. Check the Read Destiny Inventory and Vault permission.');
   ({characters,copies}=profileCopies(raw,definitions));group=null;copy=null;selected={};cols=[];
+  renderInventorySummary();
+  renderList(previous);message('inventoryNotice',requestWeapon?'Looking for '+requestWeapon.name+(Object.keys(request.desired).length?' with your selected perks on one owned copy.':'.')+' Only your owned copies are shown; shiny versions are included, and older non-shiny versions are hidden unless enabled.':'Inventory loaded. Duplicate copies are combined. Shiny weapons are always included; older non-shiny versions are hidden by default.');setStatus('Bungie connected',true);
+ }catch(e){if(generation!==loadId)return;if(e.code==='AUTH_EXPIRED'){reconnectExpired();return;}message('inventoryNotice',e.message||String(e),true);setStatus('Profile read failed');}
+ finally{if(generation===loadId)updateBusy(false);}
+}
+function renderInventorySummary(){
   const count=copies.length,active=copies.filter(w=>ownedVersionKind(w.hash,currentIds,shinyIds)==='current').length,shinyCount=copies.filter(w=>shinyIds.has(w.hash)).length;
   $('inventoryCount').textContent='Live inventory · '+fmt(active)+' current weapon copies'+(shinyCount?' · '+fmt(shinyCount)+' shiny':'');
   $('inventoryMetrics').innerHTML=[[new Set(copies.map(w=>w.hash)).size,'Weapon versions'],[count,'Owned copies'],[copies.filter(w=>w.location==='Vault').length,'Vault'],[copies.filter(w=>w.equipped).length,'Equipped']].map(([v,n])=>'<div class="metric"><strong>'+fmt(v)+'</strong><span>'+n+'</span></div>').join('');
   const values=k=>[...new Set(copies.map(w=>w.definition[k]).filter(Boolean))].sort();
   setOptions('weaponType',[['','All types'],...values('type').map(v=>[v,v])]);setOptions('weaponElement',[['','All elements'],...values('element').map(v=>[v,v])]);setOptions('weaponTier',[['','All tiers'],...[...new Set(copies.map(w=>w.gearTier||0))].sort((a,b)=>b-a).map(v=>[String(v),v?'Tier '+v:'Non-tiered'])]);
   setOptions('ownerChar',[['','All characters'],...characters.map(c=>[c.id,c.name+' · '+c.light])]);
-  renderList(previous);message('inventoryNotice',requestWeapon?'Looking for '+requestWeapon.name+(Object.keys(request.desired).length?' with your selected perks on one owned copy.':'.')+' Only your owned copies are shown; shiny versions are included, and older non-shiny versions are hidden unless enabled.':'Inventory loaded. Duplicate copies are combined. Shiny weapons are always included; older non-shiny versions are hidden by default.');setStatus('Bungie connected',true);
- }catch(e){if(generation!==loadId)return;if(e.code==='AUTH_EXPIRED'){reconnectExpired();return;}message('inventoryNotice',e.message||String(e),true);setStatus('Profile read failed');}
- finally{if(generation===loadId)updateBusy(false);}
 }
 function filteredCopies(){
  const filters={query:$('ownedSearch').value,slot:slotFilter,type:$('weaponType').value,element:$('weaponElement').value,tier:$('weaponTier').value},loc=$('location').value,owner=$('ownerChar').value,arch=$('includeArchived').checked,match=!$('matchLabel').hidden&&$('matchRequest').checked;
@@ -193,7 +196,7 @@ function renderEquip(){
   const plan=complete?targetPlan(c.id):{entry:null,reason:'Select one perk per socket.'};
   const w=plan.entry?.copy,disabled=busy||!w||!client;
   const source=w?locationLabel(w)+' · '+tierLabel(w)+(w.power?' · '+w.power+' Power':'')+' · #'+w.id.slice(-6):plan.reason;
-  const action='Equip on '+c.name;
+  const action=w?.equipped&&w.characterId===c.id?'Apply perks on '+c.name:'Equip on '+c.name;
   const icon=img(c.emblem,'guardian-emblem','')||'<span class="guardian-emblem guardian-placeholder">'+esc(c.name.slice(0,1))+'</span>';
   return '<button class="guardian-send" type="button" data-target="'+esc(c.id)+'" data-send-copy="'+esc(w?.id||'')+'" '+(disabled?'disabled':'')+' aria-label="'+esc(action+' '+c.light+' Power. '+source)+'" title="'+esc(busy?'Waiting for Bungie…':source)+'">'+icon+'<span><b>'+esc(action)+'</b><small>'+esc(c.light+' Power')+'</small><span class="guardian-source">'+esc(busy?'Sending…':source)+'</span></span><span class="guardian-arrow" aria-hidden="true">→</span></button>';
  }).join(''):'<p class="muted">No Guardians available.</p>';
@@ -209,10 +212,18 @@ async function equipSelected(target,copyId){
  catch(e){message('equipStatus',e.message,true);return;}
  // The explicit Guardian button click is the instruction to send and equip.
  // No browser confirmation and no automatic gear-write retries.
- syncMatchingCopy(picked.id);syncMatrixSelection();updateBusy(true);$('equipSteps').innerHTML='';message('equipStatus','Sending '+picked.definition.name+' to '+c.name+'…');
+ syncMatchingCopy(picked.id);syncMatrixSelection();updateBusy(true);$('equipSteps').innerHTML='';message('equipStatus',picked.characterId===target?'Checking '+picked.definition.name+' on '+c.name+'…':'Sending '+picked.definition.name+' to '+c.name+'…');
  try{
   const result=await executeEquip({client,membership,copy:picked,target,selected:desired,characters,onProgress:(line,steps)=>{$('equipSteps').innerHTML=steps.map(s=>'<li>'+esc(s)+'</li>').join('');message('equipStatus',line);}});
-  await refreshInventory(true);$('equipSteps').innerHTML=result.steps.map(s=>'<li>'+esc(s)+'</li>').join('');
+  const reconciled=result.verified?reconcileVerifiedEquip(copies,result.current):null;
+  if(reconciled){
+   // Exact-item verification is enough to update this inventory view. Do not
+   // block the next roll on a full account download and reconstruction.
+   const previous={key:group?.key,desired,copyId:picked.id};
+   copies=reconciled;renderInventorySummary();renderList(previous);
+   message('inventoryNotice','Weapon state updated from Bungie. Refresh inventory for changes made elsewhere.');
+  }else await refreshInventory(true);
+  $('equipSteps').innerHTML=result.steps.map(s=>'<li>'+esc(s)+'</li>').join('');
   const outcome=result.verified?'Equipped on '+c.name+' and verified, including the selected perks.':result.equippedVerified?'Equipped on '+c.name+'; selected perks not yet verified.':'Weapon sent; Bungie accepted equip but has not verified it yet. Refresh inventory in orbit.';
   message('equipStatus',outcome,false,result.verified);
  }catch(e){const steps=e.completedSteps||[];if(e.code==='AUTH_EXPIRED'){authStore.clearAccess(client?.token);if(client)client.expires=0;setStatus('Session expired');}else if(steps.length&&client){await refreshInventory(true);$('equipSteps').innerHTML=steps.map(s=>'<li>'+esc(s)+'</li>').join('');}message('equipStatus','Stopped: '+e.message+' '+(steps.length?'Some steps completed; inventory refreshed.':'No confirmed changes.')+(e.code==='AUTH_EXPIRED'?' Refresh inventory to reconnect; this action will not retry automatically.':''),true);}

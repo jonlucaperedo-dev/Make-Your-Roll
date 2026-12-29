@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {authUrl,checkedCallback,oauthError,safeId,profileCopies,liveColumns,matchingOwned,validateSelection,executeEquip,BungieClient,exchangeCode} from './bungie-account.mjs';
+import {authUrl,checkedCallback,oauthError,safeId,profileCopies,liveColumns,matchingOwned,validateSelection,executeEquip,BungieClient,exchangeCode,reconcileVerifiedEquip} from './bungie-account.mjs';
 const id='6917530123456789234',guardian='2305843009261234567',other='2305843009269999999';
 const definition={id:111,name:'Test weapon',columns:[{index:0,label:'Frame'},{index:1,label:'Trait 1'},{index:2,label:'Trait 2'}]};
 const baseSockets=[{plugHash:10,isVisible:true,isEnabled:true},{plugHash:11,isVisible:true,isEnabled:true},{plugHash:21,isVisible:true,isEnabled:true}];
@@ -17,12 +17,12 @@ assert.equal(checkedCallback(new URLSearchParams({code:'example',state:'state'})
 assert.throws(()=>checkedCallback(new URLSearchParams({code:'example',state:'wrong'}),{state:'state',at:1},2),/state/);
 const writes=[];let phase=0;
 const client={profile:async()=>makeProfile(),transfer:async(m,w,ch,toVault)=>{writes.push(['transfer',w.id,ch,toVault]);},item:async()=>{
- phase++;return {characterId:guardian,item:{data:{itemHash:111}},sockets:{data:{sockets:phase===1?baseSockets:[baseSockets[0],{...baseSockets[1],plugHash:12},{...baseSockets[2],plugHash:22}]}},reusablePlugs:{data:{plugs:reusable}},instance:{data:{isEquipped:phase!==1,canEquip:true}}};
+ phase++;return {characterId:phase===1?null:guardian,item:{data:{itemHash:111,itemInstanceId:id,location:phase===1?2:1,transferStatus:0}},sockets:{data:{sockets:phase<=2?baseSockets:[baseSockets[0],{...baseSockets[1],plugHash:12},{...baseSockets[2],plugHash:22}]}},reusablePlugs:{data:{plugs:reusable}},instance:{data:{isEquipped:phase>2,canEquip:true}}};
 },setPerk:async(m,i,ch,idx,h)=>writes.push(['perk',i,ch,idx,h]),equip:async(m,i,ch)=>writes.push(['equip',i,ch])};
 const member={membershipType:3,membershipId:'4611686012345678901'};
 const outcome=await executeEquip({client,membership:member,copy,target:guardian,selected:{0:10,1:12,2:22},characters});
 assert.equal(outcome.verified,true);assert.deepEqual(writes,[['transfer',id,guardian,false],['perk',id,guardian,1,12],['perk',id,guardian,2,22],['equip',id,guardian]]);
-const failedWrites=[];const broken={...client,profile:async()=>makeProfile(),transfer:async()=>{failedWrites.push('transfer');throw Error('blocked')},setPerk:async()=>failedWrites.push('perk'),equip:async()=>failedWrites.push('equip')};
+const failedWrites=[];const broken={...client,item:async()=>({}),profile:async()=>makeProfile(),transfer:async()=>{failedWrites.push('transfer');throw Error('blocked')},setPerk:async()=>failedWrites.push('perk'),equip:async()=>failedWrites.push('equip')};
 await assert.rejects(executeEquip({client:broken,membership:member,copy,target:guardian,selected:{1:12},characters}),/blocked/);assert.deepEqual(failedWrites,['transfer']);
 let body;
 const fakeFetch=async(url,opts)=>{body={url,opts};return {ok:true,json:async()=>({ErrorCode:1,Response:{ok:true}})};};
@@ -181,3 +181,68 @@ assert.equal(showOwnedVersion(222,currentSet,shinySet),true);assert.equal(showOw
 assert.deepEqual(collectShinyIds({a:{itemType:3,equippable:true,displayProperties:{name:'Shiny'},isHolofoil:true,hash:222},b:{itemType:3,equippable:true,displayProperties:{name:'Old'},isHolofoil:false,hash:333},c:{itemType:2,equippable:true,displayProperties:{name:'Armor'},isHolofoil:true,hash:444}}),[222]);
 const shinyTile=weaponTileMarkup(tileGroup,{copies:1,shiny:true,current:false},()=>'',false,false);assert.match(shinyTile,/Owned shiny \/ holofoil variant/);assert.doesNotMatch(shinyTile,/Owned archived version/);
 console.log('PASS: owned shiny variants remain visible without claiming retired regular versions are current drops.');
+
+ // Model the critical path against API mocks: a large profile fetch is forbidden
+ // on fast paths, while exact identity, socket permission and final state remain mandatory.
+const snapshot=(loc,eq=false,sockets=baseSockets,instanceId=id)=>({characterId:loc==='Vault'?null:loc==='Other'?other:guardian,item:{data:{itemHash:111,itemInstanceId:instanceId,location:loc==='Vault'?2:1,transferStatus:eq?1:0}},instance:{data:{isEquipped:eq,gearTier:5,primaryStat:{value:550}}},sockets:{data:{sockets}},reusablePlugs:{data:{plugs:reusable}}});
+const finalSockets=[baseSockets[0],{...baseSockets[1],plugHash:12},baseSockets[2]];
+function fastMock({start='Vault',equipped=false,sockets=baseSockets,staleReads=0}={}){
+ let loc=start,eq=equipped,active=sockets,readsAfter=0;const calls=[];
+ const api={
+  profile:async()=>{calls.push('profile');throw Error('Unexpected full profile read');},
+  item:async()=>{calls.push('item');if(eq&&active!==sockets&&readsAfter++<staleReads)return snapshot(loc,eq,sockets);return snapshot(loc,eq,active);},
+  transfer:async(m,w,ch,toVault)=>{calls.push(toVault?'to-vault':'from-vault');assert.equal(w.id,id);loc=toVault?'Vault':'Target';eq=false;},
+  setPerk:async(m,i,ch,index,hash)=>{calls.push('perk:'+index);assert.equal(i,id);assert.equal(ch,guardian);assert.equal(loc,'Target');active=active.map((s,j)=>j===index?{...s,plugHash:hash}:s);},
+  equip:async(m,i,ch)=>{calls.push('equip');assert.equal(i,id);assert.equal(ch,guardian);assert.equal(loc,'Target');eq=true;}
+ };
+ return {api,calls};
+}
+const desiredFast={0:10,1:11,2:21};
+const candidate=(loc,eq=false)=>({...copy,definition:{...definition,slot:'Energy slot'},characterId:loc==='Vault'?null:loc==='Other'?other:guardian,location:loc==='Vault'?'Vault':eq?'Equipped':'Character',equipped:eq});
+async function testFast(opts,desired,expected){
+ const {api,calls}=fastMock(opts);
+ const result=await executeEquip({client:api,membership:member,copy:candidate(opts.start||'Vault',opts.equipped),target:guardian,selected:desired,characters,sleep:async()=>{}});
+ assert.equal(result.verified,true);assert.deepEqual(calls,expected);assert.equal(result.current.id,id);return result;
+}
+await testFast({start:'Target',equipped:true},desiredFast,['item']); // no writes and no follow-up read
+await testFast({start:'Target',equipped:true},{...desiredFast,1:12},['item','perk:1','item']);
+await testFast({start:'Target'},desiredFast,['item','equip','item']);
+await testFast({start:'Vault'},desiredFast,['item','from-vault','equip','item']);
+await testFast({start:'Other'},desiredFast,['item','to-vault','from-vault','equip','item']);
+await testFast({start:'Vault'},{...desiredFast,1:12},['item','from-vault','item','perk:1','equip','item']);
+await testFast({start:'Target',equipped:true,staleReads:2},{...desiredFast,1:12},['item','perk:1','item','item','item']);
+const changed=fastMock({start:'Other'});
+await assert.rejects(executeEquip({client:changed.api,membership:member,copy:candidate('Vault'),target:guardian,selected:desiredFast,characters}),/location changed/);
+assert.deepEqual(changed.calls,['item']);
+const mismatch=fastMock({start:'Vault'});mismatch.api.item=async()=>snapshot('Vault',false,baseSockets,'123');
+await assert.rejects(executeEquip({client:mismatch.api,membership:member,copy:candidate('Vault'),target:guardian,selected:desiredFast,characters}),/different weapon instance/);
+assert.deepEqual(mismatch.calls,[]);
+const invalid=fastMock({start:'Target',equipped:true});
+await assert.rejects(executeEquip({client:invalid.api,membership:member,copy:candidate('Target',true),target:guardian,selected:{...desiredFast,1:13},characters}),/not available/);
+assert.deepEqual(invalid.calls,['item']);
+const final=await testFast({start:'Target',equipped:true},{...desiredFast,1:12},['item','perk:1','item']);
+const previous={...candidate('Target',true),id:'2',hash:222,transferStatus:1};
+const untouched={...candidate('Target',true),id:'3',hash:333,definition:{...definition,slot:'Kinetic slot'}};
+const next=reconcileVerifiedEquip([candidate('Target',true),previous,untouched],final.current);
+assert.equal(next[0].sockets[1].plugHash,12);assert.equal(next[1].equipped,false);assert.equal(next[1].location,'Character');assert.equal(next[2],untouched);
+assert.equal(reconcileVerifiedEquip([previous],final.current),null);
+console.log('PASS: fast-path request counts, no-op equip, perk-only change, direct Vault/character transfers, cache lag, strict preflight, verified local inventory reconciliation.');
+
+ // Virtual time: verify API limits without flaky real-time assertions.
+let tick=1000;const stamps=[],waits=[];
+const rateClient=new BungieClient({apiKey:'test',token:'test',expires:60000},async(url,opts)=>{
+ stamps.push([url.split('/').filter(Boolean).at(-1),tick,opts.method]);
+ return {ok:true,json:async()=>({ErrorCode:1,Response:{},ThrottleSeconds:url.includes('/EquipItem/')?2:0})};
+},{now:()=>tick,sleep:async ms=>{waits.push(ms);tick+=ms;}});
+await rateClient.transfer(member,copy,other,true);
+await rateClient.transfer(member,copy,guardian,false);
+await rateClient.setPerk(member,id,guardian,1,12);
+await rateClient.setPerk(member,id,guardian,2,22);
+await rateClient.equip(member,id,guardian);
+await rateClient.item(member,id);
+assert.deepEqual(stamps.map(x=>x[1]),[1000,1150,1300,1850,2000,4000]);
+assert.deepEqual(waits,[150,150,550,150,2000]);
+let writeAttempts=0;
+const blockedRate=new BungieClient({apiKey:'test',token:'test',expires:60000},async()=>{writeAttempts++;return {ok:false,status:429,json:async()=>({ErrorCode:36,ErrorStatus:'ThrottleLimitExceeded',ThrottleSeconds:2})}},{now:()=>tick,sleep:async ms=>{tick+=ms;}});
+await assert.rejects(blockedRate.equip(member,id,guardian),/ThrottleLimitExceeded/);assert.equal(writeAttempts,1);
+console.log('PASS: serial write pacing, transfer/equip at 150ms, socket inserts at 550ms, server throttle respected without replaying failed writes.');
