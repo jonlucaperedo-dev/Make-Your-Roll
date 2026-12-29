@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#10161e">
-<title>Make Your Roll | Destiny 2 Roll Explorer</title><meta name="description" content="Explore Destiny 2 weapons, compare manifest-defined perks, and build your own roll."><link rel="stylesheet" href="style.css?v=2"></head>
+<title>Make Your Roll | Destiny 2 Roll Explorer</title><meta name="description" content="Explore Destiny 2 weapons, compare manifest-defined perks, and build your own roll."><link rel="stylesheet" href="style.css?v=3"></head>
 <body>
-<header class="topbar"><a class="brand" href="./" aria-label="Make Your Roll home"><span class="brand-mark" aria-hidden="true">M<span>R</span></span><span><b>MAKE YOUR ROLL</b><small>DESTINY 2 · ARMORY</small></span></a><div class="topright"><span id="apiStatus" class="status" aria-live="polite"><i></i> Loading catalog</span><button id="refresh" type="button" class="subtle">Refresh manifest</button></div></header>
+<header class="topbar"><a class="brand" href="./" aria-label="Make Your Roll home"><span class="brand-mark" aria-hidden="true">M<span>R</span></span><span><b>MAKE YOUR ROLL</b><small>DESTINY 2 · ARMORY</small></span></a><div class="topright"><a class="subtle nav-link" href="inventory.html">My Arsenal</a><span id="apiStatus" class="status" aria-live="polite"><i></i> Loading catalog</span><button id="refresh" type="button" class="subtle">Refresh manifest</button></div></header>
 <main>
 <section class="intro"><div><p class="eyebrow">GUARDIAN'S ARMORY</p><h1>Find your next roll.</h1><p>Build rolls for weapons with a current Destiny 2 drop source. Reissued guns use their latest available perk pool.</p></div><div class="catalog-numbers"><strong id="weaponCount">—</strong><span>current weapons</span><strong id="perkCount">—</strong><span>unique perks</span></div></section>
 <div class="layout">
@@ -23,7 +23,7 @@
 <div class="section-heading"><div><p class="eyebrow">BUILD YOUR ROLL</p><h2>Perk sockets</h2><p class="subtitle">Pick one perk in each socket. Select it again to clear the choice.</p></div><label class="toggle"><input id="enhanced" type="checkbox"><span>Show enhanced perks</span></label></div>
 <div id="perkColumns" class="perk-columns"></div>
 <div id="perkDetail" class="perk-detail" aria-live="polite"><span class="muted">Select a perk to view its description.</span></div>
-<div class="toolbar"><button id="randomRoll" type="button" class="primary">Random roll</button><button id="resetRoll" type="button" class="subtle">Clear selection</button><button id="copyRoll" type="button" class="subtle">Copy roll link</button><button id="saveRoll" type="button" class="subtle">Save roll</button><span id="copyStatus" class="muted" aria-live="polite"></span></div>
+<div class="toolbar"><button id="randomRoll" type="button" class="primary">Random roll</button><button id="resetRoll" type="button" class="subtle">Clear selection</button><button id="copyRoll" type="button" class="subtle">Copy roll link</button><button id="saveRoll" type="button" class="subtle">Save roll</button><a id="findOwned" class="primary nav-link" href="inventory.html">Find owned copy</a><span id="copyStatus" class="muted" aria-live="polite"></span></div>
 </section>
 <section class="panel combinations"><div class="section-heading"><div><p class="eyebrow">ROLL MATRIX</p><h2 id="combTitle">Roll combinations</h2><p class="subtitle" id="combText"></p></div><label class="toggle"><input id="matchSelected" type="checkbox"><span>Match selected perks</span></label></div>
 <div class="table-wrap"><table><thead id="combHead"></thead><tbody id="combBody"></tbody></table></div>
@@ -35,5 +35,5 @@
 </div>
 </div>
 <footer><span>MAKE YOUR ROLL · Unofficial Destiny 2 companion</span><span id="manifestVersion">Bungie manifest loading…</span><a href="https://www.bungie.net/7/en/News/Article/destiny_update_9_7_0" target="_blank" rel="noopener">Current loot policy (Update 9.7.0)</a><a href="https://bungie-net.github.io/" target="_blank" rel="noopener">Bungie API documentation</a><span>Availability is conservative: only supported drop sources and random reward engrams. Rotating activities depend on schedule, access and character unlocks. Unconfirmed or purchase-only gear is omitted.</span><span>Destiny 2 and in-game artwork © Bungie.</span></footer>
-</main><script type="module" src="app.mjs?v=2"></script>
+</main><script type="module" src="app.mjs?v=3"></script>
 </body></html>

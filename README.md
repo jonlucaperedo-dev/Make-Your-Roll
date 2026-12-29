@@ -19,3 +19,21 @@ The catalog includes only positively sourced, currently obtainable versions. It 
 - `app.mjs`: interface, search, roll selection, local saving and sharing.
 
 Destiny 2 and its artwork are owned by Bungie. This application is unofficial.
+
+## My Arsenal: sign in, inspect owned rolls, equip
+Open `inventory.html` from the site's My Arsenal link. The public catalog remains restricted to currently sourced drops; archived owned copies are available only through the opt-in inventory toggle.
+
+Register a Public OAuth client at https://www.bungie.net/en/Application with:
+- Website: https://jonlucaperedo-dev.github.io/Make-Your-Roll/
+- Origin: https://jonlucaperedo-dev.github.io
+- Redirect URL: https://jonlucaperedo-dev.github.io/Make-Your-Roll/inventory.html
+- Scopes: ReadBasicUserProfile, ReadDestinyInventoryAndVault, MoveEquipDestinyItems
+
+The public app ID and API key are in `public-app-config.mjs`; the user may override them in the sign-in form. Bungie public clients do not require a client secret. Do not add one to this static site. OAuth state is randomly generated and checked once on the return callback; authorization codes are removed from the URL, and the access token is held in memory only. Sign in again when the token expires. No player inventory or access token is sent to a Make Your Roll backend.
+
+- `bungie-account.mjs`: public OAuth flow, GetProfile, exact-copy reusable plug validation, TransferItem, InsertSocketPlugFree and EquipItem. Preserves 64-bit IDs as strings.
+- `inventory-ui.mjs`: renders the signed-in account, Vault/characters, per-copy available perk combinations, destination Guardian and an explicit action confirmation.
+- `owned-index.json`: definition lookup for actual owned instances, including legacy copies; independent of the active-drop catalog. Regenerate with `node generate-owned.mjs`.
+- `node inventory-test.mjs`: mock OAuth and API tests for allowed combinations, transfers, perks, equip, refusal and verification. No real account writes are performed by tests.
+
+The application will not invent a roll, craft or unlock perks, spend materials, dismantle items, or automatically unequip a weapon from another character. Bungie controls which free socket changes can be made and may restrict actions in-game. A partial failure stops at the failed step and reports what already completed. An accepted action is verified against the returned item state when possible; Bungie data may lag and may require manual refresh.

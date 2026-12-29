@@ -83,6 +83,8 @@ function renderRoll(){
     return '<div class="perk-col" data-index="'+c.index+'"><div class="perk-col-heading"><b>'+esc(c.label)+'</b><small>'+ids.length+' '+(ids.length===1?'option':'options')+'</small></div>'+ids.map(id=>perkMarkup(id,selected[c.index]===id,ids.some(other=>other!==id&&data.perks[other].name===data.perks[id].name&&data.perks[other].enhanced===data.perks[id].enhanced))).join('')+'</div>';
   }).join('');
   showDetail(detailId);
+  const desired=new URLSearchParams({weapon:String(current.id),roll:Object.entries(selected).map(([idx,id])=>idx+':'+id).join(',')});
+  $('findOwned').href='inventory.html#'+desired.toString();
   $('copyRoll').disabled=Object.keys(selected).length===0;$('saveRoll').disabled=!current.columns.every(c=>selected[c.index]);
   $('copyStatus').textContent='';
   renderCombinations();

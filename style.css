@@ -9,3 +9,5 @@
 
 .gear-chip{color:#daceff;border-color:#8375ac}.gear-chip.tiered{background:#173934;border-color:#79d4c8;color:#a6f5da}.drop-source{margin:9px 0 4px;color:#e2e9ed!important;font-size:.89rem;max-width:620px;line-height:1.5}.drop-source span{font-size:.7rem;letter-spacing:.12em;font-weight:800;color:#8fdfcf;margin-right:7px}.weapon .variant-mark{color:#9fd1c9}.hero-text{max-width:700px}
 @media(max-width:740px){.drop-source{font-size:.83rem}.catalog-numbers{column-gap:5px}.catalog-numbers span{font-size:.72rem}}
+
+.nav-link{display:inline-block;text-decoration:none!important}.nav-link.subtle{color:var(--text)}.nav-link.primary{color:#102722}
