@@ -1,13 +1,17 @@
-import {BUNGIE,CALLBACK,ORIGIN,authUrl,freshState,checkedCallback,exchangeCode,BungieClient,profileCopies,liveColumns,validateSelection,executeEquip,safeId} from './bungie-account.mjs?v=3';
+import {BUNGIE,CALLBACK,ORIGIN,authUrl,freshState,checkedCallback,exchangeCode,BungieClient,profileCopies,liveColumns,validateSelection,executeEquip,safeId} from './bungie-account.mjs?v=4';
 import {groupOwnedCopies,uniqueRollCount,matchingEntries,canKeepOtherPerks,completeOwnedRoll,activeRoll,randomOwnedRoll} from './owned-groups.mjs?v=1';
 import {ownedMatrixMarkup} from './owned-matrix.mjs?v=2';
 import {APP_CLIENT_ID,APP_API_KEY} from './public-app-config.mjs';
+import {createAuthStore,REMEMBER_KEY} from './auth-store.mjs?v=1';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const pathUrl=p=>typeof p==='string'&&/^\/(?:common|img)\/[A-Za-z0-9_./-]+$/.test(p)?BUNGIE+p:'';
 const img=(p,cls='',alt='')=>pathUrl(p)?'<img src="'+esc(pathUrl(p))+'" class="'+esc(cls)+'" alt="'+esc(alt)+'" loading="lazy">':'';
 const fmt=n=>Number(n).toLocaleString('en-US');
 const CONFIG='myr.public.app',PENDING='myr.oauth.pending';
+const storage=name=>{try{return window[name];}catch{return null;}};
+const authStore=createAuthStore(storage('sessionStorage'),storage('localStorage'));
+let reconnecting=false;
 let client=null,memberships=[],membership=null,definitions={},perkDefs={},catalog=null,currentIds=new Set(),characters=[],copies=[],groups=[],group=null,copy=null,cols=[],selected={},limit=60,busy=false,request={},requestWeapon=null,loadId=0;
 const platformNames={1:'Xbox',2:'PlayStation',3:'Steam',4:'Blizzard',5:'Stadia',6:'Epic',10:'Demon'};
 function message(id,text,error=false,success=false){const el=$(id);el.textContent=text;el.className='notice'+(error?' error':success?' success':'');}
@@ -30,10 +34,11 @@ function updateBusy(value){
  $('matchingCopy').disabled=value||$('matchingCopy').options.length<2;
  renderEquip();
 }
-function handleAuthError(err){message('authMessage',err.message||String(err),true);if(/Origin Header|OAuth client/.test(err.message||''))document.querySelector('.auth-settings').open=true;$('signOut').hidden=true;setStatus('Not connected');$('authPanel').hidden=false;$('inventoryPanel').hidden=true;}
-function logout(){
- client=null;membership=null;memberships=[];characters=[];copies=[];groups=[];group=null;copy=null;selected={};loadId++;
- sessionRemove(PENDING);$('inventoryPanel').hidden=true;$('authPanel').hidden=false;$('signOut').hidden=true;setStatus('Not connected');message('authMessage','Signed out. Your access token has been cleared.',false,true);
+function handleAuthError(err){reconnecting=false;$('connectForm').querySelector('button[type=submit]').disabled=false;message('authMessage',err.message||String(err),true);if(/Origin Header|OAuth client/.test(err.message||''))document.querySelector('.auth-settings').open=true;$('signOut').hidden=true;setStatus('Not connected');$('authPanel').hidden=false;$('inventoryPanel').hidden=true;}
+function logout(clearRemembered=true){
+ if(clearRemembered)authStore.forget();else authStore.clearAccess(client?.token||null);
+ reconnecting=false;client=null;membership=null;memberships=[];characters=[];copies=[];groups=[];group=null;copy=null;selected={};loadId++;
+ sessionRemove(PENDING);$('copyList').innerHTML='';$('ownedColumns').innerHTML='';$('profileTitle').textContent='Your account';$('inventoryCount').textContent='';$('connectForm').querySelector('button[type=submit]').disabled=false;$('inventoryPanel').hidden=true;$('authPanel').hidden=false;$('signOut').hidden=true;setStatus('Not connected');message('authMessage','Signed out. Your access token has been cleared.',false,true);
 }
 async function loadCatalog(){
  const [live,index]=await Promise.all([fetch('./data.json?schema=2',{cache:'no-cache'}),fetch('./owned-index.json?v=1',{cache:'no-cache'})]);
@@ -46,16 +51,17 @@ async function loadCatalog(){
  if(requestWeapon){$('ownedSearch').value=requestWeapon.name;$('matchLabel').hidden=!Object.keys(request.desired).length;$('matchRequest').checked=true;}
 }
 async function connect(cfg,auth){
- client=new BungieClient({...auth,apiKey:cfg.apiKey});
+ const connecting=new BungieClient({...auth,apiKey:cfg.apiKey});client=connecting;
  setStatus('Reading profile…',true);
- await loadCatalog();
- const account=await client.memberships();memberships=(account.destinyMemberships||[]).filter(m=>Number(m.membershipType)>0&&m.membershipId).map(m=>({...m,membershipId:safeId(m.membershipId,'membership')}));
+ await loadCatalog();if(client!==connecting)return;
+ const account=await connecting.memberships();if(client!==connecting)return;memberships=(account.destinyMemberships||[]).filter(m=>Number(m.membershipType)>0&&m.membershipId).map(m=>({...m,membershipId:safeId(m.membershipId,'membership')}));
  if(!memberships.length)throw Error('Bungie has no linked Destiny 2 account.');
  const primary=String(account.primaryMembershipId||'');
  membership=memberships.find(m=>m.membershipId===primary)||memberships.find(m=>Number(m.crossSaveOverride)===Number(m.membershipType))||memberships[0];
  const title=account.bungieNetUser?.displayName||membership.bungieGlobalDisplayName||membership.displayName||'Your account';
  $('profileTitle').textContent=title;setOptions('membership',memberships.map(m=>[m.membershipId,(platformNames[m.membershipType]||'Platform '+m.membershipType)+' · '+(m.bungieGlobalDisplayName||m.displayName||m.membershipId)]),membership.membershipId);
  $('authPanel').hidden=true;$('inventoryPanel').hidden=false;$('signOut').hidden=false;setStatus('Bungie connected',true);
+ reconnecting=false;$('connectForm').querySelector('button[type=submit]').disabled=false;
  await refreshInventory();
 }
 async function refreshInventory(preserve=false){
@@ -70,7 +76,7 @@ async function refreshInventory(preserve=false){
   setOptions('ownerChar',[['','All characters'],...characters.map(c=>[c.id,c.name+' · '+c.light])]);
   setOptions('targetChar',[['','Choose a Guardian'],...characters.map(c=>[c.id,c.name+' · '+c.light])], $('targetChar').value);
   renderList(previous);message('inventoryNotice',requestWeapon?'Looking for '+requestWeapon.name+(Object.keys(request.desired).length?' with your selected perks on one owned copy.':'.')+' Only your owned copies are shown; older versions are hidden unless enabled.':'Inventory loaded. Duplicate copies are combined; older versions are hidden by default.');setStatus('Bungie connected',true);
- }catch(e){if(generation!==loadId)return;message('inventoryNotice',e.message||String(e),true);setStatus('Profile read failed');}
+ }catch(e){if(generation!==loadId)return;if(e.code==='AUTH_EXPIRED'){reconnectExpired();return;}message('inventoryNotice',e.message||String(e),true);setStatus('Profile read failed');}
  finally{if(generation===loadId)updateBusy(false);}
 }
 function filteredCopies(){
@@ -152,7 +158,7 @@ function renderEquip(){
 }
 function setRoll(roll,preferredId=null){selected=roll;syncMatchingCopy(preferredId);syncMatrixSelection();}
 async function equipSelected(){
- if(busy||!copy)return;const target=$('targetChar').value,c=characters.find(x=>x.id===target);
+ if(busy||!copy)return;if(client&&Date.now()>=client.expires){reconnectExpired();return;}const target=$('targetChar').value,c=characters.find(x=>x.id===target);
  try{validateSelection(copy,selected,target,characters);}catch(e){message('equipStatus',e.message,true);return;}
  const plan=cols.map(col=>col.label+': '+perk(selected[col.index]).name).join('\n');
  if(!window.confirm('Equip '+copy.definition.name+' on '+c.name+' ('+c.light+' Power)?\nCurrent location: '+locationLabel(copy)+'\n\n'+plan+'\n\nThis moves the selected weapon copy if necessary and changes only owned, selectable perks.'))return;
@@ -161,19 +167,36 @@ async function equipSelected(){
   const result=await executeEquip({client,membership,copy:picked,target,selected:desired,characters,onProgress:(line,steps)=>{$('equipSteps').innerHTML=steps.map(s=>'<li>'+esc(s)+'</li>').join('');message('equipStatus',line);}});
   if(result.verified){await refreshInventory(true);$('equipSteps').innerHTML=result.steps.map(s=>'<li>'+esc(s)+'</li>').join('');}
   message('equipStatus',result.verified?'Equipped and verified in your Destiny account.':'Bungie accepted the actions; final state is not yet verified. Refresh inventory.',false,result.verified);
- }catch(e){message('equipStatus','Stopped: '+e.message+' '+(e.completedSteps?.length?'Some steps completed; check the status list and refresh.':'No confirmed changes.'),true);}
+ }catch(e){if(e.code==='AUTH_EXPIRED'){authStore.clearAccess(client?.token);if(client)client.expires=0;setStatus('Session expired');}message('equipStatus','Stopped: '+e.message+' '+(e.completedSteps?.length?'Some steps completed; check the status list and refresh.':'No confirmed changes.')+(e.code==='AUTH_EXPIRED'?' Refresh inventory to reconnect; this action will not retry automatically.':''),true);}
  finally{updateBusy(false);}
 }
+function beginAuth(cfg,remember,automatic=false){
+ if(reconnecting)return;reconnecting=true;
+ const clean={clientId:safeId(cfg.clientId,'client ID'),apiKey:String(cfg.apiKey||'').trim()};
+ if(!clean.apiKey)throw Error('Enter your Bungie application API key.');
+ const state=freshState();sessionWrite(CONFIG,clean);sessionWrite(PENDING,{state,at:Date.now(),fragment:location.hash,remember:!!remember,automatic});
+ $('connectForm').querySelector('button[type=submit]').disabled=true;
+ setStatus(automatic?'Reconnecting to Bungie…':'Signing in…');location.assign(authUrl(clean.clientId,state));
+}
+function reconnectExpired(){
+ if(reconnecting)return;
+ const previousToken=client?.token;authStore.clearAccess(previousToken);
+ const remembered=authStore.remember();client=null;membership=null;loadId++;
+ $('inventoryPanel').hidden=true;$('authPanel').hidden=false;$('signOut').hidden=true;
+ if(remembered){try{beginAuth(remembered,true,true);return;}catch(e){handleAuthError(e);return;}}
+ handleAuthError(new Error('Your Bungie session expired. Sign in again to continue.'));
+}
 function bind(){
- $('connectForm').onsubmit=e=>{e.preventDefault();message('authMessage','');
+ $('connectForm').onsubmit=e=>{e.preventDefault();if(reconnecting)return;message('authMessage','');
   try{
-   const cfg={clientId:safeId($('clientId').value.trim(),'client ID'),apiKey:$('apiKey').value.trim()};
-   if(!cfg.apiKey)throw Error('Enter your Bungie application API key.');
-   const state=freshState();sessionWrite(CONFIG,cfg);sessionWrite(PENDING,{state,at:Date.now(),fragment:location.hash});
-   location.assign(authUrl(cfg.clientId,state));
+   const cfg={clientId:$('clientId').value.trim(),apiKey:$('apiKey').value.trim()};
+   authStore.forget();beginAuth(cfg,$('rememberBrowser').checked);
   }catch(e){handleAuthError(e);}
  };
- $('signOut').onclick=logout;
+ window.addEventListener('storage',e=>{if(e.key===REMEMBER_KEY&&e.newValue===null&&client&&!busy)logout(false);});
+ // Returning to an expired tab is safe to reconnect; never retry a gear write automatically.
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&client&&!busy&&!reconnecting&&Date.now()>=client.expires)reconnectExpired();});
+ $('signOut').onclick=()=>logout();
  $('membership').onchange=()=>{membership=memberships.find(m=>m.membershipId===$('membership').value)||membership;$('targetChar').value='';refreshInventory();};
  $('refreshInventory').onclick=()=>refreshInventory(true);
  for(const id of ['ownedSearch','location','ownerChar','includeArchived','matchRequest'])$(id).addEventListener(id==='ownedSearch'?'input':'change',()=>{limit=60;renderList();});
@@ -191,16 +214,29 @@ function bind(){
 }
 async function init(){
  bind();
- const cfg=sessionRead(CONFIG)||{clientId:APP_CLIENT_ID,apiKey:APP_API_KEY};
+ const params=new URLSearchParams(location.search),pending=sessionRead(PENDING);
+ const remembered=authStore.remember();
+ const cached=(!params.has('code')&&!params.has('error'))?authStore.load():null;
+ const cfg=(params.has('code')||params.has('error')?sessionRead(CONFIG):cached?.cfg||remembered||sessionRead(CONFIG))||{clientId:APP_CLIENT_ID,apiKey:APP_API_KEY};
  $('clientId').value=cfg.clientId||'';$('apiKey').value=cfg.apiKey||'';
- const params=new URLSearchParams(location.search);
- // Strip the authorization code immediately before any private API or image requests.
+ $('rememberBrowser').checked=!!remembered||pending?.remember===true;
+ // Strip authorization codes before private requests. Validate the matching one-time state.
  if(params.has('code')||params.has('error')){
-  const pending=sessionRead(PENDING);sessionRemove(PENDING);
-  history.replaceState(null,'',location.pathname+(pending?.fragment?.startsWith('#')?pending.fragment:''));
+  sessionRemove(PENDING);history.replaceState(null,'',location.pathname+(pending?.fragment?.startsWith('#')?pending.fragment:''));
   request=parseRequest();
-  if(!cfg?.clientId||!cfg?.apiKey){handleAuthError(new Error('Application credentials are missing. Start sign-in again.'));return;}
-  try{const code=checkedCallback(params,pending);message('authMessage','Exchanging authorization with Bungie…');setStatus('Signing in…');const auth=await exchangeCode(cfg,code);await connect(cfg,auth);}catch(e){client=null;handleAuthError(e);}
- }else request=parseRequest();
+  try{
+   const code=checkedCallback(params,pending);reconnecting=true;$('connectForm').querySelector('button[type=submit]').disabled=true;message('authMessage','Exchanging authorization with Bungie…');setStatus('Signing in…');
+   const auth=await exchangeCode(cfg,code);authStore.save(cfg,auth,pending?.remember===true);await connect(cfg,auth);
+  }catch(e){client=null;if(e.code==='AUTH_EXPIRED'||!authStore.load())authStore.forget();handleAuthError(e);}
+  return;
+ }
+ request=parseRequest();
+ // A user who used Back instead of completing authorization must not be trapped in a redirect loop.
+ if(pending){sessionRemove(PENDING);if(!cached){authStore.forget();handleAuthError(new Error('Sign-in was not completed. Click Sign in with Bungie to try again.'));return;}}
+ if(cached){
+  try{reconnecting=true;$('connectForm').querySelector('button[type=submit]').disabled=true;message('authMessage','Restoring your saved Bungie session…');await connect(cached.cfg,cached);return;}
+  catch(e){client=null;reconnecting=false;if(e.code!=='AUTH_EXPIRED'){handleAuthError(e);return;}authStore.clearAccess(cached.token);}
+ }
+ if(remembered){try{beginAuth(remembered,true,true);}catch(e){handleAuthError(e);}}
 }
 init();

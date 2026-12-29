@@ -30,16 +30,19 @@ export async function exchangeCode(cfg,code,fetcher=browserFetch){
  const res=await fetcher(PLATFORM+'/App/OAuth/token/',{method:'POST',credentials:'include',cache:'no-store',headers:{'Content-Type':'application/x-www-form-urlencoded','X-API-Key':cfg.apiKey},body:new URLSearchParams({grant_type:'authorization_code',code,client_id:cfg.clientId})});
  let json;try{json=await res.json();}catch{throw Error('Bungie token endpoint did not return JSON. Verify your registered Origin and public client.');}
  if(!res.ok||!json.access_token){throw Error(oauthError(json.error||json.ErrorStatus||res.status,json.error_description||json.Message));}
- return {token:json.access_token,expires:Date.now()+Math.max(0,Number(json.expires_in||3600)-15)*1000};
+ const seconds=Number(json.expires_in);if(!Number.isFinite(seconds)||seconds<=15)throw Error('Bungie returned an invalid token expiry.');
+ return {token:json.access_token,expires:Date.now()+Math.max(0,Math.min(seconds,3600)-15)*1000};
 }
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
+export class AuthExpiredError extends Error{constructor(){super('Bungie sign-in expired; reconnect to continue.');this.name='AuthExpiredError';this.code='AUTH_EXPIRED';}}
 export class BungieClient{
  constructor({apiKey,token,expires},fetcher=browserFetch){this.apiKey=apiKey;this.token=token;this.expires=expires;this.fetcher=fetcher;this.lastWrite=0;}
  async call(path,body){
-  if(Date.now()>=this.expires)throw Error('Bungie sign-in expired; sign in again.');
+  if(Date.now()>=this.expires)throw new AuthExpiredError();
   if(!path.startsWith('/')||/^\/\//.test(path))throw Error('Invalid Bungie API path');
   const write=body!==undefined;if(write){await delay(Math.max(0,650-(Date.now()-this.lastWrite)));this.lastWrite=Date.now();}
   const r=await this.fetcher(PLATFORM+path,{method:write?'POST':'GET',credentials:'include',cache:'no-store',headers:{'X-API-Key':this.apiKey,Authorization:'Bearer '+this.token,...(write?{'Content-Type':'application/json'}:{})},...(write?{body:JSON.stringify(body)}:{})});
+  if(r.status===401)throw new AuthExpiredError();
   let j;try{j=await r.json();}catch{throw Error('Bungie returned an unreadable response (HTTP '+r.status+').');}
   if(!r.ok||j.ErrorCode!==1)throw Error((j.ErrorStatus||'HTTP '+r.status)+(j.Message?': '+j.Message:''));
   return j.Response;

@@ -85,3 +85,22 @@ for(let i=0;i<60;i++){
  assert.equal(uniqueRollCount(group),BigInt(brute.size));
 }
 console.log('PASS: grouped copies, exact union of rolls, no impossible cross-copy combinations, randomized count verification.');
+
+const {createAuthStore,ACCESS_KEY,REMEMBER_KEY}=await import('./auth-store.mjs');
+const fakeStorage=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)}};
+let now=1000;const tab=fakeStorage(),browser=fakeStorage(),clock=()=>now,cfg={clientId:'123',apiKey:'public-key'};
+const sessions=createAuthStore(tab,browser,clock);
+sessions.save(cfg,{token:'test-token',expires:now+30000},false);
+assert.equal(sessions.load().token,'test-token');assert.equal(browser.getItem(ACCESS_KEY),null);assert.equal(sessions.remember(),null);
+sessions.save(cfg,{token:'remembered',expires:now+30000},true);
+assert.equal(createAuthStore(fakeStorage(),browser,clock).load().token,'remembered');
+assert.deepEqual(sessions.remember(),cfg);
+now+=30001;assert.equal(sessions.load(),null);assert.equal(browser.getItem(ACCESS_KEY),null);assert.deepEqual(sessions.remember(),cfg);
+sessions.save(cfg,{token:'new-token',expires:now+30000},true);sessions.clearAccess('other-token');assert.equal(sessions.load().token,'new-token');
+sessions.forget();assert.equal(sessions.load(),null);assert.equal(browser.getItem(REMEMBER_KEY),null);
+assert.throws(()=>sessions.save(cfg,{token:'expired',expires:now-1},true),/unusable/);
+const revoked=new BungieClient({apiKey:'test',token:'revoked',expires:Date.now()+60000},async()=>({ok:false,status:401,json:async()=>({})}));
+await assert.rejects(revoked.memberships(),e=>e.code==='AUTH_EXPIRED');
+const expired=new BungieClient({apiKey:'test',token:'expired',expires:Date.now()-1},async()=>{throw Error('Should not call')});
+await assert.rejects(expired.memberships(),e=>e.code==='AUTH_EXPIRED');
+console.log('PASS: remembered browser, reload, expiration cleanup, sign-out, rejected token, no refresh secret.');
