@@ -1,4 +1,5 @@
 import {BUNGIE} from './manifest.mjs';
+import {AVAILABILITY_SCHEMA} from './availability.mjs';
 import {optionsFor,poolSize,rollAt,filterPools} from './rolls.mjs';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
@@ -6,6 +7,9 @@ const pathUrl=path=>typeof path==='string'&&/^\/(?:common|img)\/[A-Za-z0-9_./-]+
 const img=(path,cls='',alt='')=>pathUrl(path)?'<img class="'+cls+'" src="'+esc(pathUrl(path))+'" alt="'+esc(alt)+'" loading="lazy" decoding="async" onerror="this.style.visibility=\'hidden\'">':'';
 const fmt=n=>Number(n).toLocaleString('en-US');
 const PAGE=25;
+const gearRank={'Tiered':0,'Tier-upgradable':1,'Craftable':2,'Legacy':3,'Exotic':4};
+const gearLabel=g=>g==='Tiered'?'Tiered drops · T1–T5':g==='Tier-upgradable'?'Tier-upgradable':'Non-tiered · '+g;
+const catalogOrder=(a,b)=>(gearRank[a.gear]??5)-(gearRank[b.gear]??5)||b.release-a.release||a.name.localeCompare(b.name);
 let data,byId=new Map(),nameCounts=new Map(),current=null,selected={},page=0,limit=60,detailId=null,worker=null;
 let saved=[];try{saved=JSON.parse(localStorage.getItem('make-your-roll.saves')||'[]');if(!Array.isArray(saved))saved=[];}catch{}
 function countWeapon(w){return poolSize(w.columns.map(c=>optionsFor(c,data.perks,false)));}
@@ -16,14 +20,16 @@ function choiceOptions(el,values,label){
   if(values.includes(prev))el.value=prev;
 }
 function applyData(d){
+  if(d?.availabilitySchema!==AVAILABILITY_SCHEMA||!Array.isArray(d.weapons)||!d.weapons.every(w=>w.sources?.length&&w.gear))throw Error('Current-drop catalog is unavailable');
   data=d;byId=new Map(data.weapons.map(w=>[w.id,w]));nameCounts=new Map();
   for(const w of data.weapons)nameCounts.set(w.name,(nameCounts.get(w.name)||0)+1);
   $('weaponCount').textContent=fmt(data.weapons.length);
   $('perkCount').textContent=fmt(Object.keys(data.perks).length);
   $('manifestVersion').textContent='Manifest '+data.version;
-  for(const [id,key,title] of [['type','type','All types'],['element','element','All elements'],['rarity','rarity','All rarities']]){
+  for(const [id,key,title] of [['type','type','All types'],['element','element','All elements'],['rarity','rarity','All rarities'],['gear','gear','All gear systems']]){
     choiceOptions($(id),[...new Set(data.weapons.map(w=>w[key]))].sort(),title);
   }
+  choiceOptions($('source'),[...new Set(data.weapons.flatMap(w=>w.sources))].sort(),'All drop sources');
   const oldId=current?.id;
   let hash=new URLSearchParams(location.hash.replace(/^#/,''));
   let id=oldId||Number(hash.get('weapon'));
@@ -33,6 +39,7 @@ function applyData(d){
   const roll=oldId?selected:parseRoll(hash.get('roll'));
   if(hash.get('enhanced')==='1')$('enhanced').checked=true;
   selectWeapon(initial.id,roll,false);
+  if(id&&!byId.has(id))$('copyStatus').textContent='That old weapon version is no longer in the current drop catalog.';
 }
 function parseRoll(value){
   const result={};
@@ -43,26 +50,26 @@ function parseRoll(value){
 }
 function filterWeapons(){
   if(!data)return [];
-  const q=$('search').value.trim().toLowerCase(),t=$('type').value,e=$('element').value,r=$('rarity').value,p=$('pool').value;
-  return data.weapons.filter(w=>(!q||w.name.toLowerCase().includes(q)||String(w.id).includes(q))&&(!t||w.type===t)&&(!e||w.element===e)&&(!r||w.rarity===r)&&(!p||(p==='multi'?countWeapon(w)>1:countWeapon(w)===1)))
-  .sort((a,b)=>{if(q){const exact=(x)=>x.name.toLowerCase()===q?0:x.name.toLowerCase().startsWith(q)?1:2;return exact(a)-exact(b)||a.name.localeCompare(b.name)||countWeapon(b)-countWeapon(a);}return a.name.localeCompare(b.name)||countWeapon(b)-countWeapon(a);});
+  const q=$('search').value.trim().toLowerCase(),t=$('type').value,e=$('element').value,r=$('rarity').value,p=$('pool').value,g=$('gear').value,source=$('source').value;
+  return data.weapons.filter(w=>(!q||w.name.toLowerCase().includes(q)||String(w.id).includes(q))&&(!t||w.type===t)&&(!e||w.element===e)&&(!r||w.rarity===r)&&(!g||w.gear===g)&&(!source||w.sources.includes(source))&&(!p||(p==='multi'?countWeapon(w)>1:countWeapon(w)===1)))
+  .sort((a,b)=>{if(q){const exact=(x)=>x.name.toLowerCase()===q?0:x.name.toLowerCase().startsWith(q)?1:2;return exact(a)-exact(b)||a.name.localeCompare(b.name)||catalogOrder(a,b);}return catalogOrder(a,b);});
 }
 function renderWeapons(keepScroll=false){
   if(!data)return;const list=$('weaponList'),scroll=list.scrollTop;
-  const matches=filterWeapons();$('resultsCount').textContent=fmt(matches.length)+' variants';
+  const matches=filterWeapons();$('resultsCount').textContent=fmt(matches.length)+' weapons';
   const visible=matches.slice(0,limit);
-  list.innerHTML=visible.length?visible.map(w=>'<button type="button" role="listitem" class="weapon '+(w.id===current?.id?'active':'')+'" data-id="'+w.id+'" aria-label="'+esc(w.name+', '+w.type+', '+w.element+', version '+w.id)+'" '+(w.id===current?.id?'aria-current="true"':'')+'><span class="weapon-thumb">'+img(w.icon)+img(w.watermark,'watermark')+'</span><span class="weapon-info"><span class="name">'+esc(w.name)+'</span><span class="meta">'+esc(w.type+' · '+w.element)+'</span><span class="variant-mark">'+esc(w.rarity)+' · #'+w.id+'</span></span></button>').join(''):'<p class="empty">No matching weapons. Try clearing filters.</p>';
+  list.innerHTML=visible.length?visible.map(w=>'<button type="button" role="listitem" class="weapon '+(w.id===current?.id?'active':'')+'" data-id="'+w.id+'" aria-label="'+esc(w.name+', '+w.type+', '+w.element+', version '+w.id)+'" '+(w.id===current?.id?'aria-current="true"':'')+'><span class="weapon-thumb">'+img(w.icon)+img(w.watermark,'watermark')+'</span><span class="weapon-info"><span class="name">'+esc(w.name)+'</span><span class="meta">'+esc(w.type+' · '+w.element)+'</span><span class="variant-mark">'+esc(w.gear==='Tiered'?'TIERED':w.gear)+' · '+esc(w.sources[0])+'</span></span></button>').join(''):'<p class="empty">No matching weapons. Try clearing filters.</p>';
   $('moreWeapons').hidden=matches.length<=limit;if(keepScroll)list.scrollTop=scroll;else list.scrollTop=0;
 }
 function selectWeapon(id,roll={},keepScroll=true){
-  const w=byId.get(Number(id));if(!w)return;
+  const w=byId.get(Number(id));if(!w){$('copyStatus').textContent='This weapon is not in the current drop catalog.';return;}
   current=w;selected={};page=0;detailId=null;
   // If a shared/saved roll includes enhanced plugs, expose them.
   if(Object.values(roll).some(p=>data.perks[p]?.enhanced))$('enhanced').checked=true;
   for(const c of w.columns){const p=Number(roll[c.index]);if(optionsFor(c,data.perks,$('enhanced').checked).includes(p))selected[c.index]=p;}
   $('weaponDetails').hidden=false;
   const hero=$('hero'),url=pathUrl(w.image);hero.style.backgroundImage=url?'url("'+url+'")':'none';
-  hero.innerHTML='<div class="hero-text"><p class="eyebrow">WEAPON OVERVIEW</p><h2>'+esc(w.name)+'</h2><div class="chips"><span class="chip '+esc(w.rarity.toLowerCase())+'">'+esc(w.rarity)+'</span><span class="chip">'+esc(w.type)+'</span><span class="chip element">'+esc(w.element)+'</span><span class="chip">'+esc(w.slot)+'</span>'+(w.ammo?'<span class="chip">'+esc(w.ammo)+' ammo</span>':'')+'</div>'+(w.flavor?'<p class="hero-flavor">'+esc(w.flavor)+'</p>':'')+'<p class="hero-hash">Manifest ID · '+w.id+'</p></div>';
+  hero.innerHTML='<div class="hero-text"><p class="eyebrow">WEAPON OVERVIEW</p><h2>'+esc(w.name)+'</h2><div class="chips"><span class="chip '+esc(w.rarity.toLowerCase())+'">'+esc(w.rarity)+'</span><span class="chip">'+esc(w.type)+'</span><span class="chip element">'+esc(w.element)+'</span><span class="chip">'+esc(w.slot)+'</span>'+(w.ammo?'<span class="chip">'+esc(w.ammo)+' ammo</span>':'')+'<span class="chip gear-chip '+(w.gear==='Tiered'?'tiered':'')+'">'+esc(gearLabel(w.gear))+'</span></div><div class="drop-source"><span>DROP SOURCE</span> '+esc(w.sources.join(' · '))+'</div>'+(w.flavor?'<p class="hero-flavor">'+esc(w.flavor)+'</p>':'')+'<p class="hero-hash">Manifest ID · '+w.id+' · Release '+esc(w.release||'original')+'</p></div>';
   const variants=data.weapons.filter(v=>v.name===w.name).sort((a,b)=>countWeapon(b)-countWeapon(a)||a.id-b.id);
   $('variantPanel').hidden=variants.length<2;
   $('variants').innerHTML=variants.map(v=>'<option value="'+v.id+'">'+esc(v.rarity+' · '+v.element+' · '+fmt(countWeapon(v))+' standard combinations · #'+v.id)+'</option>').join('');$('variants').value=w.id;
@@ -115,13 +122,13 @@ function persistSaved(){try{localStorage.setItem('make-your-roll.saves',JSON.str
 function renderSaved(){
   $('savedList').innerHTML=saved.length?saved.map((s,i)=>{
     const w=byId.get(s.weapon);const names=Object.values(s.roll||{}).map(id=>data.perks[id]?.name).filter(Boolean);
-    return '<div class="saved-item">'+img(w?.icon,'weapon-thumb')+'<button type="button" class="saved-open" data-open="'+i+'"><strong>'+esc(w?.name||s.name||'Weapon')+'</strong><small>'+esc(names.join(' · ')||'Stored roll')+'</small></button><button type="button" class="subtle" data-remove="'+i+'" aria-label="Remove saved roll">Remove</button></div>';
+    return '<div class="saved-item">'+img(w?.icon,'weapon-thumb')+'<button type="button" class="saved-open" data-open="'+i+'" '+(w?'':'disabled')+'><strong>'+esc(w?.name||s.name||'Weapon')+'</strong><small>'+esc(w?(names.join(' · ')||'Stored roll'):'Archived version — no longer in current catalog')+'</small></button><button type="button" class="subtle" data-remove="'+i+'" aria-label="Remove saved roll">Remove</button></div>';
   }).join(''):'<p class="muted">No saved rolls yet. Build or load a complete roll to save it.</p>';
 }
 function currentRollCount(){return Object.keys(selected).length;}
 function bind(){
-  for(const id of ['search','type','element','rarity','pool'])$(id).addEventListener(id==='search'?'input':'change',()=>{limit=60;renderWeapons();});
-  $('clear').onclick=()=>{for(const id of ['search','type','element','rarity','pool'])$(id).value='';limit=60;renderWeapons();};
+  for(const id of ['search','type','element','rarity','gear','source','pool'])$(id).addEventListener(id==='search'?'input':'change',()=>{limit=60;renderWeapons();});
+  $('clear').onclick=()=>{for(const id of ['search','type','element','rarity','gear','source','pool'])$(id).value='';limit=60;renderWeapons();};
   $('moreWeapons').onclick=()=>{limit+=60;renderWeapons(true);};
   $('weaponList').onclick=e=>{const b=e.target.closest('[data-id]');if(b)selectWeapon(Number(b.dataset.id),{});};
   $('variants').onchange=()=>selectWeapon(Number($('variants').value),{});
@@ -166,7 +173,7 @@ function startWorker(action){
 async function init(){
   bind();try{
     const response=await fetch('./data.json');if(!response.ok)throw Error('Catalog unavailable');const snapshot=await response.json();
-    const cached=await cacheGet();applyData(cached?.generatedAt>snapshot.generatedAt?cached:snapshot);
+    const cached=await cacheGet();applyData(cached?.availabilitySchema===AVAILABILITY_SCHEMA&&cached?.generatedAt>snapshot.generatedAt?cached:snapshot);
     startWorker('check');
   }catch(e){status('Catalog unavailable','warn');$('hero').innerHTML='<div class="hero-text"><h2>Unable to load catalog</h2><p>'+esc(e.message)+'</p><button class="subtle" onclick="location.reload()">Try again</button></div>';}
 }

@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {optionsFor,poolSize,rollAt,filterPools} from './rolls.mjs';
 const d=JSON.parse(fs.readFileSync('data.json'));
-assert.ok(d.weapons.length>1000);assert.ok(Object.keys(d.perks).length>500);
+assert.ok(d.weapons.length>250&&d.weapons.length<1200);assert.ok(Object.keys(d.perks).length>500);
+assert.equal(d.availabilitySchema,2);
+assert.equal(new Set(d.weapons.map(w=>w.name.toLowerCase()+'|'+w.type)).size,d.weapons.length);
+assert.ok(d.weapons.every(w=>w.sources.length&&w.basis.length&&w.gear));
+for(const [name,id,gear] of [['Midnight Coup',2033531689,'Tiered'],['The Mountaintop',3736001861,'Tiered'],['Better Devils',4059111041,'Tiered'],['Fatebringer',4184168210,'Tier-upgradable'],['The Call',3947966653,'Tier-upgradable'],['Age-Old Bond',424291879,'Tier-upgradable']]) {const matching=d.weapons.filter(w=>w.name===name);assert.equal(matching.length,1);assert.equal(matching[0].id,id);assert.equal(matching[0].gear,gear);}
+for(const name of ['Ballyhoo Mk.27','Ghost Primus','Not Forgotten','Last of the Legion','Redrix\'s Claymore'])assert.ok(!d.weapons.some(w=>w.name===name),'Archived item leaked: '+name);
 for(const w of d.weapons){
  assert.equal(new Set(w.columns.map(c=>c.index)).size,w.columns.length);
  for(const c of w.columns){assert.ok(c.ids.length);assert.equal(new Set(c.ids).size,c.ids.length);for(const id of c.ids)assert.ok(d.perks[id]?.name);}
