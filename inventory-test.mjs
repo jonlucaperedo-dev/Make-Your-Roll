@@ -104,3 +104,16 @@ await assert.rejects(revoked.memberships(),e=>e.code==='AUTH_EXPIRED');
 const expired=new BungieClient({apiKey:'test',token:'expired',expires:Date.now()-1},async()=>{throw Error('Should not call')});
 await assert.rejects(expired.memberships(),e=>e.code==='AUTH_EXPIRED');
 console.log('PASS: remembered browser, reload, expiration cleanup, sign-out, rejected token, no refresh secret.');
+
+const {planSend}=await import('./owned-groups.mjs');
+const preferred={copy:{...copy,id:'1',equipped:true,characterId:other,location:'Equipped',transferStatus:1}};
+const vault={copy:{...copy,id:'2'}};
+const onTarget={copy:{...copy,id:'3',characterId:guardian,location:'Character'}};
+const selectedRoll={0:10,1:12,2:22};
+const canSend=w=>validateSelection(w,selectedRoll,guardian,characters);
+assert.equal(planSend([preferred,vault,onTarget],'1',guardian,canSend).entry.copy.id,'3');
+assert.equal(planSend([preferred,vault,onTarget],'2',guardian,canSend).entry.copy.id,'2');
+assert.equal(planSend([preferred],'1',guardian,canSend).entry,null);
+assert.match(planSend([preferred],'1',guardian,canSend).reason,/Unequip/);
+assert.equal(planSend([],null,guardian,canSend).entry,null);
+console.log('PASS: one-click Guardian plans choose a valid exact copy, honor preferred copy, or disable unsupported destinations.');

@@ -45,3 +45,13 @@ export function randomOwnedRoll(group,random=Math.random){
  const entry=group.entries[Math.floor(random()*group.entries.length)];
  return Object.fromEntries(entry.columns.map(c=>[c.index,c.ids[Math.floor(random()*c.ids.length)]]));
 }
+
+// Choose an actual matching, transferable copy for a specific Guardian.
+// Prefer the copy selected in the UI, then one already on the destination, then Vault.
+export function planSend(entries,preferredId,target,allowed){
+ const priority=e=>e.copy.id===preferredId?0:e.copy.characterId===target?1:e.copy.location==='Vault'?2:3;
+ const order=[...entries].sort((a,b)=>priority(a)-priority(b));
+ let reason='No owned copy supports this roll.';
+ for(const entry of order){try{allowed(entry.copy);return {entry,reason:''};}catch(e){if(reason==='No owned copy supports this roll.')reason=e.message||String(e);}}
+ return {entry:null,reason};
+}
