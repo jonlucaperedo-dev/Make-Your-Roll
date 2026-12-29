@@ -15,5 +15,6 @@ export function weaponTileMarkup(group,summary,imageFor,chosen=false,busy=false)
  const info=[w.name,e.name,w.type,copies+' '+(copies===1?'copy':'copies'),summary.tier?'Tier '+summary.tier:'',summary.power?summary.power+' Power':'',summary.locations,summary.current?'Current obtainable version':'Owned archived version'].filter(Boolean).join(' · ');
  const weapon=imageFor(w.icon,'weapon-tile-image','')||'<span class="weapon-tile-fallback" aria-hidden="true">'+esc(String(w.name||'?').slice(0,2).toUpperCase())+'</span>';
  const element=imageFor(e.icon,'weapon-element-icon','')||'<span aria-hidden="true">'+esc(e.name.slice(0,1).toUpperCase())+'</span>';
- return '<button type="button" class="weapon weapon-tile'+(chosen?' active':'')+'" data-group="'+esc(group.key)+'" aria-label="'+esc(info)+'" aria-pressed="'+chosen+'" title="'+esc(info)+'" '+(busy?'disabled':'')+'>'+weapon+'<span class="weapon-element-badge element-'+e.key+'" aria-label="'+esc(e.name)+'" title="'+esc(e.name)+'">'+element+'</span></button>';
+ const duplicates=copies>1?'<span class="weapon-duplicate-badge" aria-hidden="true" title="'+esc(copies+' total copies')+'">+'+(copies-1)+'</span>':'';
+ return '<button type="button" class="weapon weapon-tile'+(chosen?' active':'')+'" data-group="'+esc(group.key)+'" aria-label="'+esc(info)+'" aria-pressed="'+chosen+'" title="'+esc(info)+'" '+(busy?'disabled':'')+'>'+weapon+duplicates+'<span class="weapon-element-badge element-'+e.key+'" aria-label="'+esc(e.name)+'" title="'+esc(e.name)+'">'+element+'</span></button>';
 }

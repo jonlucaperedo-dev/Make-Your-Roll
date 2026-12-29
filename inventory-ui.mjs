@@ -1,10 +1,10 @@
-import {BUNGIE,CALLBACK,ORIGIN,authUrl,freshState,checkedCallback,exchangeCode,BungieClient,profileCopies,liveColumns,validateSelection,executeEquip,safeId} from './bungie-account.mjs?v=4';
+import {BUNGIE,CALLBACK,ORIGIN,authUrl,freshState,checkedCallback,exchangeCode,BungieClient,profileCopies,liveColumns,validateSelection,executeEquip,safeId} from './bungie-account.mjs?v=5';
 import {groupOwnedCopies,uniqueRollCount,matchingEntries,canKeepOtherPerks,completeOwnedRoll,activeRoll,randomOwnedRoll,planSend} from './owned-groups.mjs?v=2';
 import {ownedMatrixMarkup} from './owned-matrix.mjs?v=2';
 import {APP_CLIENT_ID,APP_API_KEY} from './public-app-config.mjs';
 import {createAuthStore,REMEMBER_KEY} from './auth-store.mjs?v=1';
 import {matchesOwnedWeapon,groupStats,sortOwnedGroups,normalizePerkDefinition} from './arsenal-view.mjs?v=1';
-import {weaponTileMarkup} from './weapon-tiles.mjs?v=1';
+import {weaponTileMarkup} from './weapon-tiles.mjs?v=2';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const pathUrl=p=>typeof p==='string'&&/^\/(?:common|img)\/[A-Za-z0-9_./-]+$/.test(p)?BUNGIE+p:'';
@@ -178,7 +178,7 @@ function renderEquip(){
   const plan=complete?targetPlan(c.id):{entry:null,reason:'Select one perk per socket.'};
   const w=plan.entry?.copy,disabled=busy||!w||!client;
   const source=w?locationLabel(w)+' · '+tierLabel(w)+(w.power?' · '+w.power+' Power':'')+' · #'+w.id.slice(-6):plan.reason;
-  const action='Send to '+c.name;
+  const action='Equip on '+c.name;
   const icon=img(c.emblem,'guardian-emblem','')||'<span class="guardian-emblem guardian-placeholder">'+esc(c.name.slice(0,1))+'</span>';
   return '<button class="guardian-send" type="button" data-target="'+esc(c.id)+'" data-send-copy="'+esc(w?.id||'')+'" '+(disabled?'disabled':'')+' aria-label="'+esc(action+' '+c.light+' Power. '+source)+'" title="'+esc(busy?'Waiting for Bungie…':source)+'">'+icon+'<span><b>'+esc(action)+'</b><small>'+esc(c.light+' Power')+'</small><span class="guardian-source">'+esc(busy?'Sending…':source)+'</span></span><span class="guardian-arrow" aria-hidden="true">→</span></button>';
  }).join(''):'<p class="muted">No Guardians available.</p>';
@@ -197,9 +197,10 @@ async function equipSelected(target,copyId){
  syncMatchingCopy(picked.id);syncMatrixSelection();updateBusy(true);$('equipSteps').innerHTML='';message('equipStatus','Sending '+picked.definition.name+' to '+c.name+'…');
  try{
   const result=await executeEquip({client,membership,copy:picked,target,selected:desired,characters,onProgress:(line,steps)=>{$('equipSteps').innerHTML=steps.map(s=>'<li>'+esc(s)+'</li>').join('');message('equipStatus',line);}});
-  if(result.verified){await refreshInventory(true);$('equipSteps').innerHTML=result.steps.map(s=>'<li>'+esc(s)+'</li>').join('');}
-  message('equipStatus',result.verified?'Equipped on '+c.name+' and verified in your Destiny account.':'Bungie accepted the actions; final state is not yet verified. Refresh inventory.',false,result.verified);
- }catch(e){if(e.code==='AUTH_EXPIRED'){authStore.clearAccess(client?.token);if(client)client.expires=0;setStatus('Session expired');}message('equipStatus','Stopped: '+e.message+' '+(e.completedSteps?.length?'Some steps completed; check the status list and refresh.':'No confirmed changes.')+(e.code==='AUTH_EXPIRED'?' Refresh inventory to reconnect; this action will not retry automatically.':''),true);}
+  await refreshInventory(true);$('equipSteps').innerHTML=result.steps.map(s=>'<li>'+esc(s)+'</li>').join('');
+  const outcome=result.verified?'Equipped on '+c.name+' and verified, including the selected perks.':result.equippedVerified?'Equipped on '+c.name+'; selected perks not yet verified.':'Weapon sent; Bungie accepted equip but has not verified it yet. Refresh inventory in orbit.';
+  message('equipStatus',outcome,false,result.verified);
+ }catch(e){const steps=e.completedSteps||[];if(e.code==='AUTH_EXPIRED'){authStore.clearAccess(client?.token);if(client)client.expires=0;setStatus('Session expired');}else if(steps.length&&client){await refreshInventory(true);$('equipSteps').innerHTML=steps.map(s=>'<li>'+esc(s)+'</li>').join('');}message('equipStatus','Stopped: '+e.message+' '+(steps.length?'Some steps completed; inventory refreshed.':'No confirmed changes.')+(e.code==='AUTH_EXPIRED'?' Refresh inventory to reconnect; this action will not retry automatically.':''),true);}
  finally{updateBusy(false);}
 }
 function beginAuth(cfg,remember,automatic=false){

@@ -49,7 +49,8 @@ export class BungieClient{
  }
  memberships(){return this.call('/User/GetMembershipsForCurrentUser/');}
  profile(m){return this.call('/Destiny2/'+safeId(m.membershipType)+'/Profile/'+safeId(m.membershipId)+'/?components='+COMPONENTS);}
- item(m,id){return this.call('/Destiny2/'+safeId(m.membershipType)+'/Profile/'+safeId(m.membershipId)+'/Item/'+safeId(id)+'/?components=300,305,310');}
+ item(m,id){return this.call('/Destiny2/'+safeId(m.membershipType)+'/Profile/'+safeId(m.membershipId)+'/Item/'+safeId(id)+'/?components=300,305,307,310');}
+ character(m,id){return this.call('/Destiny2/'+safeId(m.membershipType)+'/Profile/'+safeId(m.membershipId)+'/Character/'+safeId(id)+'/?components=201,205,300,305,310');}
  transfer(m,item,characterId,transferToVault){
   return this.call('/Destiny2/Actions/Items/TransferItem/',{itemReferenceHash:Number(item.hash),stackSize:1,transferToVault:!!transferToVault,itemId:safeId(item.id),characterId:safeId(characterId),membershipType:Number(m.membershipType)});
  }
@@ -110,43 +111,81 @@ export function validateSelection(copy,selection,target,characters){
  }
  return columns;
 }
-export async function executeEquip({client,membership,copy,target,selected,characters,onProgress=()=>{}}){
+// GetItem can lag after a transfer. A destination character's inventory/equipment
+// is a second official source of location and equipment state for the exact instance.
+function destinationFromItem(response,actual,target){
+ if(String(response?.characterId)!==target)return null;
+ const raw=response.item?.data,instance=response.instance?.data||{};
+ if(raw?.itemInstanceId&&String(raw.itemInstanceId)!==actual.id||raw?.itemHash&&Number(raw.itemHash)!==actual.hash)throw Error('Bungie returned a different weapon instance.');
+ return {...actual,characterId:target,location:instance.isEquipped===true?'Equipped':'Character',equipped:instance.isEquipped===true,instance,transferStatus:raw?.transferStatus??actual.transferStatus,sockets:response.sockets?.data?.sockets||[],reusable:response.reusablePlugs?.data?.plugs||{}};
+}
+function destinationFromCharacter(response,actual,target){
+ const same=w=>String(w?.itemInstanceId)===actual.id&&Number(w?.itemHash)===actual.hash;
+ const equipped=(response?.equipment?.data?.items||[]).find(same);
+ const owned=equipped||(response?.inventory?.data?.items||[]).find(same);
+ if(!owned)return null;
+ const components=response?.itemComponents||{},instance=components.instances?.data?.[actual.id]||{};
+ return {...actual,characterId:target,location:equipped?'Equipped':'Character',equipped:!!equipped,instance,transferStatus:owned.transferStatus??actual.transferStatus,sockets:components.sockets?.data?.[actual.id]?.sockets||[],reusable:components.reusablePlugs?.data?.[actual.id]?.plugs||{}};
+}
+function selectedAreActive(current,selected){
+ return !!current&&Object.entries(selected).every(([idx,h])=>Number(current.sockets[Number(idx)]?.plugHash)===Number(h));
+}
+async function readDestination(client,membership,actual,target,acceptable){
+ let retained=null,readError=null;
+ try{const current=destinationFromItem(await client.item(membership,actual.id),actual,target);if(current){retained=current;if(acceptable(current))return {current,accepted:true};}}
+ catch(e){if(e.code==='AUTH_EXPIRED'||/different weapon instance/.test(e.message))throw e;readError=e;}
+ if(typeof client.character==='function'){
+  try{const current=destinationFromCharacter(await client.character(membership,target),actual,target);if(current){retained=current;if(acceptable(current))return {current,accepted:true};}}
+  catch(e){if(e.code==='AUTH_EXPIRED')throw e;readError=e;}
+ }
+ return {current:retained,accepted:false,readError};
+}
+export async function executeEquip({client,membership,copy,target,selected,characters,onProgress=()=>{},sleep=delay}){
  const steps=[];
  const note=message=>{steps.push(message);onProgress(message,steps.slice());};
- // Fetch fresh inventory immediately before any write. The target item must still exist.
  const before=profileCopies(await client.profile(membership),{[copy.hash]:copy.definition});
  const actual=before.copies.find(w=>w.id===copy.id);
  validateSelection(actual,selected,target,before.characters);
- if(actual.location!==copy.location||actual.characterId!==copy.characterId)throw Error('Weapon location changed. Refresh and confirm again.');
- try {
-  if(actual.characterId!==target){
+ if(actual.location!==copy.location||actual.characterId!==copy.characterId)throw Error('Weapon location changed. Refresh inventory and select the roll again.');
+ try{
+  const transferred=actual.characterId!==target;
+  if(transferred){
    if(actual.characterId){await client.transfer(membership,actual,actual.characterId,true);note('Moved weapon from source character into Vault.');}
    await client.transfer(membership,actual,target,false);note('Transferred weapon to destination character.');
   }else note('Weapon is already on destination character.');
-  // Re-check all sockets after transfer. Runtime state may change while moving.
-  // GetItem has its own per-item components, unlike GetProfile's maps.
-  let refreshed=await client.item(membership,actual.id);
-  for(let attempt=0;String(refreshed.characterId)!==target&&attempt<2;attempt++){await delay(1200*(attempt+1));refreshed=await client.item(membership,actual.id);}
-  if(String(refreshed.characterId)!==target)throw Error('Bungie has not confirmed the item reached the destination. Refresh inventory before attempting any perk changes.');
-  if(refreshed.item?.data?.itemHash&&Number(refreshed.item.data.itemHash)!==actual.hash)throw Error('The returned weapon definition did not match the selected copy.');
-  const current={...actual,characterId:target,location:'Character',equipped:actual.characterId===target&&actual.equipped,sockets:refreshed.sockets?.data?.sockets||[],reusable:refreshed.reusablePlugs?.data?.plugs||{}};
+  // Wait for Bungie's read caches to confirm ownership and selectable sockets before writes.
+  let current=null,validationError=null,readError=null;
+  for(const ms of [0,1000,2000,3500,5000]){
+   if(ms)await sleep(ms);
+   const result=await readDestination(client,membership,actual,target,state=>{
+    try{validateSelection(state,selected,target,before.characters);return true;}catch(e){validationError=e;return false;}
+   });
+   readError=result.readError||readError;
+   if(result.accepted){current=result.current;break;}
+  }
+  if(!current){if(validationError)throw Error('Weapon reached the destination, but Bungie could not confirm the selected perks: '+validationError.message);throw Error('Bungie has not yet confirmed the exact weapon on the destination Guardian.'+(readError?' '+readError.message:''));}
+  note('Confirmed the exact weapon on the destination Guardian.');
   const cols=validateSelection(current,selected,target,before.characters);
-  if(refreshed.instance?.data?.canEquip===false&&!current.equipped)throw Error('Bungie reports this weapon cannot be equipped on the destination Guardian (reason '+(refreshed.instance.data.cannotEquipReason||'unknown')+').');
   for(const [index,hash] of Object.entries(selected)){
    const c=cols.find(c=>c.index===Number(index));
    if(c.active!==Number(hash)){await client.setPerk(membership,actual.id,target,Number(index),Number(hash));note('Applied socket '+index+' (perk '+hash+').');}
   }
-  if(!current.equipped){await client.equip(membership,actual.id,target);note('Bungie accepted the equip request.');}else note('Weapon was already equipped on destination character.');
-  let last=null;
-  for(let attempt=0;attempt<3;attempt++){
-   if(attempt)await delay(1700*attempt);
-   last=await client.item(membership,actual.id);
-   const sockets=last.sockets?.data?.sockets||[];
-   const slotMatch=Object.entries(selected).every(([idx,h])=>Number(sockets[Number(idx)]?.plugHash)===Number(h));
-   const equipped=last.instance?.data?.isEquipped===true;
-   if(slotMatch&&equipped&&String(last.characterId)===target){note('Verified equipped weapon and every selected perk.');return {verified:true,steps};}
+  // Equip is a separate, explicit Bungie write. A stale canEquip flag after transfer
+  // is not authoritative; EquipItem itself enforces any game restrictions.
+  if(transferred||!current.equipped){
+   onProgress('Equipping weapon on destination Guardian…',steps.slice());
+   try{await client.equip(membership,actual.id,target);}
+   catch(e){if(e.code==='AUTH_EXPIRED')throw e;throw Error('Bungie could not equip the weapon: '+e.message+' (Equip requires orbit, a social space, or offline; check level and Exotic restrictions.)');}
+   note('Bungie accepted the equip request.');
+  }else note('Weapon was already equipped on destination character.');
+  let equippedVerified=false,perksVerified=false;
+  for(const ms of [0,1200,2500,4000,6000]){
+   if(ms)await sleep(ms);
+   const result=await readDestination(client,membership,actual,target,state=>state.equipped&&selectedAreActive(state,selected));
+   if(result.current){equippedVerified=result.current.equipped;perksVerified=selectedAreActive(result.current,selected);}
+   if(result.accepted){note('Verified equipped weapon and every selected perk.');return {verified:true,equippedVerified:true,perksVerified:true,steps};}
   }
-  note('Actions were accepted, but Bungie has not yet returned matching equipped state. Refresh to verify.');
-  return {verified:false,steps};
+  note(equippedVerified?'Weapon equipped, but Bungie has not confirmed all selected perks.':'Equip request accepted, but the equipped state has not yet appeared in Bungie inventory.');
+  return {verified:false,equippedVerified,perksVerified,steps};
  }catch(e){e.completedSteps=steps;throw e;}
 }

@@ -35,10 +35,10 @@ The public app ID and API key are in `public-app-config.mjs`; the user may overr
 
 - `bungie-account.mjs`: public OAuth flow, GetProfile, exact-copy reusable plug validation, TransferItem, InsertSocketPlugFree and EquipItem. Preserves 64-bit IDs as strings.
 - `auth-store.mjs`: opt-in remembered browser sessions, expiration checks and sign-out cleanup.
-- `weapon-tiles.mjs`: compact weapon icons and official element badges; hover or focus for weapon details.
+- `weapon-tiles.mjs`: compact weapon icons, official element badges, and +N extra-copy counts; hover or focus for weapon details.
 - `arsenal-view.mjs`: actual-owned weapon search, filters, grouping sort and definition normalization.
 - `inventory-ui.mjs`: renders the signed-in account, Vault/characters, per-copy available perk combinations, one-click Guardian action buttons beside the perk matrix. Clicking a Guardian is the explicit transfer/equip instruction; no browser popup is shown. Each button previews the matching physical copy.
 - `owned-index.json`: definition lookup for actual owned instances, including legacy copies; independent of the active-drop catalog. Regenerate with `node generate-owned.mjs`.
 - `node inventory-test.mjs`: mock OAuth and API tests for allowed combinations, transfers, perks, equip, refusal and verification. No real account writes are performed by tests.
 
-The application will not invent a roll, craft or unlock perks, spend materials, dismantle items, or automatically unequip a weapon from another character. Bungie controls which free socket changes can be made and may restrict actions in-game. A partial failure stops at the failed step and reports what already completed. An accepted action is verified against the returned item state when possible; Bungie data may lag and may require manual refresh.
+The application will not invent a roll, craft or unlock perks, spend materials, dismantle items, or automatically unequip a weapon from another character. Bungie controls which free socket changes can be made and may restrict actions in-game. A partial failure stops at the failed step and reports what already completed. The site confirms transfer and usable sockets, explicitly calls EquipItem when necessary, and checks GetItem or the destination Guardian’s equipment and sockets. It reports any transfer-only or unverified result accurately. Bungie allows equip only while in orbit, a social space, or offline; game restrictions may prevent it.

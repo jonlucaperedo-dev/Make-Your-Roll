@@ -139,3 +139,22 @@ const tileGroup={key:'111:0,1',definition:{name:'Test & Weapon',element:'Solar',
 const tile=weaponTileMarkup(tileGroup,{copies:1,power:550,tier:5,current:true,locations:'Vault'},(p,cl)=>p?'<img src="'+p+'" class="'+cl+'">':'',true,false);
 assert.match(tile,/weapon-tile active/);assert.match(tile,/element-solar/);assert.match(tile,/aria-pressed="true"/);assert.match(tile,/Test &amp; Weapon/);assert.match(tile,/weapon-tile-image/);assert.match(tile,/weapon-element-icon/);assert.doesNotMatch(tile,/weapon-info/);
 console.log('PASS: icon-only weapon tiles, Bungie element badges, selection accessibility and safe fallbacks.');
+
+const moreTile=weaponTileMarkup({...tileGroup,entries:[{copy:solar},{copy:solar}]},{copies:2,current:true},()=>'',false,false);
+assert.match(moreTile,/weapon-duplicate-badge[^>]*>\+1<\/span>/);
+assert.doesNotMatch(tile,/weapon-duplicate-badge/);
+assert.match(weaponTileMarkup(tileGroup,{copies:4,current:true},()=>''),/weapon-duplicate-badge[^>]*>\+3<\/span>/);
+const delayedWrites=[];let equipped=false;
+const delayedClient={profile:async()=>makeProfile(),transfer:async()=>delayedWrites.push('transfer'),item:async()=>({characterId:null,instance:{data:{isEquipped:false,canEquip:false}}}),character:async()=>({
+ equipment:{data:{items:equipped?[{itemHash:111,itemInstanceId:id,location:1}]:[]}},inventory:{data:{items:equipped?[]:[{itemHash:111,itemInstanceId:id,location:1}]}},itemComponents:{instances:{data:{[id]:{canEquip:false,isEquipped:equipped}}},sockets:{data:{[id]:{sockets:baseSockets}}},reusablePlugs:{data:{[id]:{plugs:reusable}}}}
+}),setPerk:async()=>{throw Error('no perk change required');},equip:async()=>{delayedWrites.push('equip');equipped=true;}};
+const delayed=await executeEquip({client:delayedClient,membership:member,copy,target:guardian,selected:{0:10,1:11,2:21},characters,sleep:async()=>{}});
+assert.equal(delayed.verified,true);assert.deepEqual(delayedWrites,['transfer','equip']);
+const rejected={...delayedClient,equip:async()=>{throw Error('DestinyCannotEquipItem')}};
+equipped=false;await assert.rejects(executeEquip({client:rejected,membership:member,copy,target:guardian,selected:{0:10,1:11,2:21},characters,sleep:async()=>{}}),e=>/could not equip/.test(e.message)&&e.completedSteps.some(s=>s.includes('Transferred')));
+const unconfirmed={...delayedClient,equip:async()=>{},character:async()=>({inventory:{data:{items:[{itemHash:111,itemInstanceId:id}]}},equipment:{data:{items:[]}},itemComponents:{sockets:{data:{[id]:{sockets:baseSockets}}},reusablePlugs:{data:{[id]:{plugs:reusable}}}}})};
+const pending=await executeEquip({client:unconfirmed,membership:member,copy,target:guardian,selected:{0:10,1:11,2:21},characters,sleep:async()=>{}});
+assert.equal(pending.verified,false);assert.equal(pending.equippedVerified,false);
+await api.character(member,guardian);assert.match(body.url,/\/Character\/2305843009261234567\/\?components=201,205,300,305,310$/);
+await api.item(member,id);assert.match(body.url,/components=300,305,307,310$/);
+console.log('PASS: duplicate count badges, destination cache fallback, explicit equip despite stale canEquip, rejection and verified/not-verified results.');
