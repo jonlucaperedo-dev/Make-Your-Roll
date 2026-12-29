@@ -2,6 +2,8 @@ export const BUNGIE='https://www.bungie.net';
 export const CALLBACK='https://jonlucaperedo-dev.github.io/Make-Your-Roll/inventory.html';
 export const ORIGIN='https://jonlucaperedo-dev.github.io';
 const PLATFORM=BUNGIE+'/Platform';
+// Native browser fetch must retain its Window/global receiver when used by the client.
+const browserFetch=(...args)=>globalThis.fetch(...args);
 export const COMPONENTS='100,102,200,201,205,300,305,310';
 const ID=/^\d{1,20}$/;
 export function safeId(value,label='ID'){if(typeof value==='number'&&!Number.isSafeInteger(value))throw Error('Unsafe '+label+' received from Bungie');const s=String(value??'');if(!ID.test(s))throw Error('Invalid '+label);return s;}
@@ -24,7 +26,7 @@ export function checkedCallback(params,pending,now=Date.now()){
  const code=params.get('code');if(!code)throw Error('Bungie did not return an authorization code.');
  return code;
 }
-export async function exchangeCode(cfg,code,fetcher=fetch){
+export async function exchangeCode(cfg,code,fetcher=browserFetch){
  const res=await fetcher(PLATFORM+'/App/OAuth/token/',{method:'POST',credentials:'include',cache:'no-store',headers:{'Content-Type':'application/x-www-form-urlencoded','X-API-Key':cfg.apiKey},body:new URLSearchParams({grant_type:'authorization_code',code,client_id:cfg.clientId})});
  let json;try{json=await res.json();}catch{throw Error('Bungie token endpoint did not return JSON. Verify your registered Origin and public client.');}
  if(!res.ok||!json.access_token){throw Error(oauthError(json.error||json.ErrorStatus||res.status,json.error_description||json.Message));}
@@ -32,7 +34,7 @@ export async function exchangeCode(cfg,code,fetcher=fetch){
 }
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 export class BungieClient{
- constructor({apiKey,token,expires},fetcher=fetch){this.apiKey=apiKey;this.token=token;this.expires=expires;this.fetcher=fetcher;this.lastWrite=0;}
+ constructor({apiKey,token,expires},fetcher=browserFetch){this.apiKey=apiKey;this.token=token;this.expires=expires;this.fetcher=fetcher;this.lastWrite=0;}
  async call(path,body){
   if(Date.now()>=this.expires)throw Error('Bungie sign-in expired; sign in again.');
   if(!path.startsWith('/')||/^\/\//.test(path))throw Error('Invalid Bungie API path');

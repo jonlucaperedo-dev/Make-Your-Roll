@@ -35,3 +35,18 @@ assert.equal(token.token,'test');
 assert.match(oauthError('server_error','OriginHeaderDoesNotMatchKey'),/https:\/\/jonlucaperedo-dev.github.io/);
 await assert.rejects(exchangeCode({clientId:'123',apiKey:'test-key'},'mock-code',async()=>({ok:false,status:400,json:async()=>({error:'server_error',error_description:'OriginHeaderDoesNotMatchKey'})})),/Origin Header/);
 console.log('PASS: OAuth state and public-client token exchange; exact 64-bit IDs; profile Vault and characters; owned-only plugs; transfer, perk insertion, equip, verification, rejection paths.');
+
+ // Simulate browser fetch which requires its global receiver.
+ const savedFetch=globalThis.fetch;
+ try {
+  globalThis.fetch=async function(url,options){
+   assert.equal(this,globalThis,'fetch must be invoked on its global receiver');
+   if(url.endsWith('/App/OAuth/token/'))return {ok:true,json:async()=>({access_token:'browser-token',expires_in:3600})};
+   return {ok:true,json:async()=>({ErrorCode:1,Response:{ok:true}})};
+  };
+  const session=await exchangeCode({clientId:'123',apiKey:'test-key'},'mock-code');
+  assert.equal(session.token,'browser-token');
+  const browserClient=new BungieClient({...session,apiKey:'test-key'});
+  assert.deepEqual(await browserClient.memberships(),{ok:true});
+ } finally { globalThis.fetch=savedFetch; }
+ console.log('PASS: browser-native fetch receiver for OAuth and API calls.');

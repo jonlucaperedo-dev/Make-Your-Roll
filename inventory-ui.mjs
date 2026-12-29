@@ -1,4 +1,4 @@
-import {BUNGIE,CALLBACK,ORIGIN,authUrl,freshState,checkedCallback,exchangeCode,BungieClient,profileCopies,liveColumns,validateSelection,executeEquip,safeId} from './bungie-account.mjs?v=2';
+import {BUNGIE,CALLBACK,ORIGIN,authUrl,freshState,checkedCallback,exchangeCode,BungieClient,profileCopies,liveColumns,validateSelection,executeEquip,safeId} from './bungie-account.mjs?v=3';
 import {poolSize,rollAt} from './rolls.mjs';
 import {APP_CLIENT_ID,APP_API_KEY} from './public-app-config.mjs';
 const $=id=>document.getElementById(id);
