@@ -50,3 +50,16 @@ console.log('PASS: OAuth state and public-client token exchange; exact 64-bit ID
   assert.deepEqual(await browserClient.memberships(),{ok:true});
  } finally { globalThis.fetch=savedFetch; }
  console.log('PASS: browser-native fetch receiver for OAuth and API calls.');
+
+const {ownedMatrixMarkup}=await import('./owned-matrix.mjs');
+const matrixColumns=liveColumns(definition,baseSockets,reusable);
+const matrix=ownedMatrixMarkup(matrixColumns,{0:10,1:12,2:21},hash=>({name:'Perk '+hash,icon:'',enhanced:hash===12}),()=>'',false);
+assert.equal((matrix.match(/class="matrix-column"/g)||[]).length,3);
+assert.equal((matrix.match(/data-perk="/g)||[]).length,5); // 1+2+2, not 4 rows of combinations
+assert.equal((matrix.match(/aria-pressed="true"/g)||[]).length,3);
+assert.match(matrix,/class="matrix-perk selected enhanced" data-perk="12"/);
+assert.match(matrix,/class="matrix-perk selected game-active" data-perk="21"/);
+assert.doesNotMatch(matrix,/data-perk="(?:13|14)"/);
+assert.match(ownedMatrixMarkup(matrixColumns,{},()=>({name:'<unsafe>'}),()=>'',true),/&lt;unsafe&gt;/);
+assert.match(ownedMatrixMarkup([],{},()=>({}),()=>''),/did not expose/);
+console.log('PASS: compact owned matrix, one selectable icon per plug, active/selected/enhanced indicators.');
