@@ -9,16 +9,25 @@ export function authUrl(clientId,state){
  const u=new URL(BUNGIE+'/en/OAuth/Authorize');u.searchParams.set('client_id',safeId(clientId,'client ID'));u.searchParams.set('response_type','code');u.searchParams.set('state',state);return u.href;
 }
 export function freshState(){return Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');}
+export function oauthError(error,description=''){
+ const detail=String(description||'').trim();
+ if(/OriginHeaderDoesNotMatchKey|Origin header does not match/i.test(detail))return 'Bungie rejected this site’s Origin Header. In your Bungie application settings set Origin Header to '+ORIGIN+' (no path or trailing slash), save, and sign in again.';
+ if(/invalid_client|confidential|client_secret|Cannot parse client_id/i.test(error+' '+detail))return 'Bungie rejected the OAuth client. Confirm the application uses Public client type and the correct client ID/API key. Do not enter a client secret.';
+ if(/invalid_grant|expired|authorization code/i.test(error+' '+detail))return 'The Bungie authorization code is invalid or expired. Click Sign in with Bungie again to create a new session.';
+ if(/access_denied|denied/i.test(error+' '+detail))return 'Bungie authorization was declined. Sign in again and accept the requested permissions.';
+ const safeDetail=detail.replace(/[A-Za-z0-9_-]{24,}/g,'[redacted]').slice(0,160);
+ return 'Bungie sign-in failed ('+String(error||'unknown error')+').'+(safeDetail?' '+safeDetail:' Check application settings and try again.');
+}
 export function checkedCallback(params,pending,now=Date.now()){
  if(!pending||typeof pending.state!=='string'||pending.state!==params.get('state')||now-pending.at>600000||pending.at>now)throw Error('Sign-in session expired or state did not match. Start again.');
- if(params.get('error'))throw Error('Bungie authorization was declined or failed.');
+ if(params.get('error'))throw Error(oauthError(params.get('error'),params.get('error_description')));
  const code=params.get('code');if(!code)throw Error('Bungie did not return an authorization code.');
  return code;
 }
 export async function exchangeCode(cfg,code,fetcher=fetch){
  const res=await fetcher(PLATFORM+'/App/OAuth/token/',{method:'POST',credentials:'include',cache:'no-store',headers:{'Content-Type':'application/x-www-form-urlencoded','X-API-Key':cfg.apiKey},body:new URLSearchParams({grant_type:'authorization_code',code,client_id:cfg.clientId})});
  let json;try{json=await res.json();}catch{throw Error('Bungie token endpoint did not return JSON. Verify your registered Origin and public client.');}
- if(!res.ok||!json.access_token){throw Error('Bungie sign-in failed ('+(json.error||json.ErrorStatus||res.status)+'). Check application settings and try again.');}
+ if(!res.ok||!json.access_token){throw Error(oauthError(json.error||json.ErrorStatus||res.status,json.error_description||json.Message));}
  return {token:json.access_token,expires:Date.now()+Math.max(0,Number(json.expires_in||3600)-15)*1000};
 }
 const delay=ms=>new Promise(r=>setTimeout(r,ms));

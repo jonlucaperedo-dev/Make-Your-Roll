@@ -1,4 +1,4 @@
-import {BUNGIE,CALLBACK,ORIGIN,authUrl,freshState,checkedCallback,exchangeCode,BungieClient,profileCopies,liveColumns,validateSelection,executeEquip,safeId} from './bungie-account.mjs';
+import {BUNGIE,CALLBACK,ORIGIN,authUrl,freshState,checkedCallback,exchangeCode,BungieClient,profileCopies,liveColumns,validateSelection,executeEquip,safeId} from './bungie-account.mjs?v=2';
 import {poolSize,rollAt} from './rolls.mjs';
 import {APP_CLIENT_ID,APP_API_KEY} from './public-app-config.mjs';
 const $=id=>document.getElementById(id);
@@ -29,7 +29,7 @@ function updateBusy(value){
  $('ownedBody').querySelectorAll('button').forEach(b=>b.disabled=value);
  renderEquip();
 }
-function handleAuthError(err){message('authMessage',err.message||String(err),true);$('signOut').hidden=true;setStatus('Not connected');$('authPanel').hidden=false;$('inventoryPanel').hidden=true;}
+function handleAuthError(err){message('authMessage',err.message||String(err),true);if(/Origin Header|OAuth client/.test(err.message||''))document.querySelector('.auth-settings').open=true;$('signOut').hidden=true;setStatus('Not connected');$('authPanel').hidden=false;$('inventoryPanel').hidden=true;}
 function logout(){
  client=null;membership=null;memberships=[];characters=[];copies=[];copy=null;selected={};loadId++;
  sessionRemove(PENDING);$('inventoryPanel').hidden=true;$('authPanel').hidden=false;$('signOut').hidden=true;setStatus('Not connected');message('authMessage','Signed out. Your access token has been cleared.',false,true);

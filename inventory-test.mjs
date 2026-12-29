@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {authUrl,checkedCallback,safeId,profileCopies,liveColumns,matchingOwned,validateSelection,executeEquip,BungieClient,exchangeCode} from './bungie-account.mjs';
+import {authUrl,checkedCallback,oauthError,safeId,profileCopies,liveColumns,matchingOwned,validateSelection,executeEquip,BungieClient,exchangeCode} from './bungie-account.mjs';
 const id='6917530123456789234',guardian='2305843009261234567',other='2305843009269999999';
 const definition={id:111,name:'Test weapon',columns:[{index:0,label:'Frame'},{index:1,label:'Trait 1'},{index:2,label:'Trait 2'}]};
 const baseSockets=[{plugHash:10,isVisible:true,isEnabled:true},{plugHash:11,isVisible:true,isEnabled:true},{plugHash:21,isVisible:true,isEnabled:true}];
@@ -32,4 +32,6 @@ assert.deepEqual(JSON.parse(body.opts.body),{itemId:id,characterId:guardian,memb
 assert.equal(body.opts.headers.Authorization,'Bearer test-token');
 const token=await exchangeCode({clientId:'123',apiKey:'test-key'},'mock-code',async(url,opts)=>{assert.ok(url.endsWith('/App/OAuth/token/'));assert.equal(opts.body.get('client_id'),'123');assert.equal(opts.body.get('client_secret'),null);return {ok:true,json:async()=>({access_token:'test',expires_in:3600})}});
 assert.equal(token.token,'test');
+assert.match(oauthError('server_error','OriginHeaderDoesNotMatchKey'),/https:\/\/jonlucaperedo-dev.github.io/);
+await assert.rejects(exchangeCode({clientId:'123',apiKey:'test-key'},'mock-code',async()=>({ok:false,status:400,json:async()=>({error:'server_error',error_description:'OriginHeaderDoesNotMatchKey'})})),/Origin Header/);
 console.log('PASS: OAuth state and public-client token exchange; exact 64-bit IDs; profile Vault and characters; owned-only plugs; transfer, perk insertion, equip, verification, rejection paths.');
